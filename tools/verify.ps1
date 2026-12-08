@@ -520,6 +520,13 @@ function Wait-Until {
     return -1
 }
 
+# 定型文のグループの index 番目の枠に node を入れる。枠の数は決まっていないので、足りなければ空きの枠を足してから入れる
+function Set-Slot {
+    param($Group, [int]$Index, $Node)
+    while ($Group.Slots.Count -le $Index) { $Group.Slots.Add($null) }
+    $Group.Slots[$Index] = $Node
+}
+
 # ==============================================================================
 Section '検証 1: 表示位置の計算 (PopupPlacement)' {
 # ==============================================================================
@@ -622,13 +629,11 @@ Section '検証 2: 一覧に出す 1 行の文字列 (PreviewText)' {
         Check "maxChars が $bad なら ArgumentOutOfRangeException" ($e -is [ArgumentOutOfRangeException]) (Format-ExceptionText $e)
     }
 
-    # 一覧の番号と数字キー (1〜9、0 の順。10 件目が 0。11 件目以降は番号なし)
+    # 定型文の枠の番号 (1 から順。上限なし)
     $IN = [Copipe.UI.ItemNumber]
-    $K = [System.Windows.Forms.Keys]
     Check '番号: 1 件目は 1' ($IN::Label(0) -ceq '1')
-    Check '番号: 9 件目は 9' ($IN::Label(8) -ceq '9')
-    Check '番号: 10 件目は 0' ($IN::Label(9) -ceq '0')
-    Check '番号: 11 件目以降は番号なし' ($null -eq $IN::Label(10) -and $null -eq $IN::Label(49))
+    Check '番号: 10 件目は 10' ($IN::Label(9) -ceq '10')
+    Check '番号: 上限は無い (21 件目は 21、100 件目は 100)' ($IN::Label(20) -ceq '21' -and $IN::Label(99) -ceq '100')
     Check '番号: 範囲外 (-1) は番号なし' ($null -eq $IN::Label(-1))
 }
 
@@ -1351,67 +1356,81 @@ try {
         $phrasePath = Join-Path $phraseDir 'phrases.json'
 
         Check '保存先の既定は %LOCALAPPDATA%\Copipe\phrases.json' ($PB::DefaultPath -ceq (Join-Path $env:LOCALAPPDATA 'Copipe\phrases.json')) "got=$($PB::DefaultPath)"
-        Check '1 階層の枠は 10 個' ($PN::SlotCount -eq 10)
 
         $book = $PB::Load((Join-Path $phraseDir 'none.json'))
-        Check 'ファイルが無ければ、一番上に空の枠が 10 個' ($book.Root.IsGroup -and $book.Root.Slots.Count -eq 10 -and @($book.Root.Slots | Where-Object { $null -ne $_ }).Count -eq 0)
+        Check 'ファイルが無ければ、一番上は空きの枠が 1 つだけ' ($book.Root.IsGroup -and $book.Root.Slots.Count -eq 1 -and $null -eq $book.Root.Slots[0])
 
         # 表示名: 定型文は表示名、無ければ本文の最初の空でない行。グループは名前
         Check '表示名: 表示名があればそれ' ($PN::CreatePhrase('挨拶', "お世話に`r`nなっております", '').Label -ceq '挨拶')
         Check '表示名: 表示名が空なら本文の最初の空でない行' ($PN::CreatePhrase('', "`r`n  `r`n  お世話に  `r`nなっております", '').Label -ceq 'お世話に')
         Check '表示名: グループは名前' ($PN::CreateGroup('社外').Label -ceq '社外')
         Check '種類: グループは IsGroup' ($PN::CreateGroup('社外').IsGroup -and -not $PN::CreatePhrase('', 'x', '').IsGroup)
-        Check 'グループを作ると空の枠が 10 個ある' ($PN::CreateGroup('社外').Slots.Count -eq 10)
+        Check 'グループを作ると空きの枠が 1 つある' ($PN::CreateGroup('社外').Slots.Count -eq 1 -and $null -eq $PN::CreateGroup('社外').Slots[0])
+
+        # 末尾の空きをちょうど 1 つにそろえる。途中の空きは残す
+        $fit = $PN::CreateGroup('fit')
+        Set-Slot $fit 0 $PN::CreatePhrase('', 'a', ''); Set-Slot $fit 3 $null
+        $fit.FitSlots()
+        Check '枠: 末尾の空きが多ければ 1 つにする' ($fit.Slots.Count -eq 2 -and $fit.Slots[0].Text -ceq 'a' -and $null -eq $fit.Slots[1])
+        $fit = $PN::CreateGroup('fit')
+        Set-Slot $fit 1 $PN::CreatePhrase('', 'b', '')
+        $fit.FitSlots()
+        Check '枠: 末尾に空きが無ければ 1 つ足し、途中の空きは残す' ($fit.Slots.Count -eq 3 -and $null -eq $fit.Slots[0] -and $fit.Slots[1].Text -ceq 'b' -and $null -eq $fit.Slots[2])
 
         # 保存して読み戻す (入れ子のグループ、空きの枠、改行・タブ・記号を含む本文)
         $root = $book.Root
         $outer = $PN::CreateGroup('社外')
         $inner = $PN::CreateGroup('挨拶')
-        $inner.Slots[9] = $PN::CreatePhrase('', "いつもお世話になっております。`r`n`t株式会社 A&B", '')
-        $outer.Slots[0] = $inner
-        $outer.Slots[2] = $PN::CreatePhrase('締め', '取り急ぎご連絡まで。', '')
-        $root.Slots[1] = $outer
-        $root.Slots[4] = $PN::CreatePhrase('', '"引用" \ 円記号', '')
+        Set-Slot $inner 24 $PN::CreatePhrase('', "いつもお世話になっております。`r`n`t株式会社 A&B", '')
+        Set-Slot $outer 0 $inner
+        Set-Slot $outer 2 $PN::CreatePhrase('締め', '取り急ぎご連絡まで。', '')
+        Set-Slot $root 1 $outer
+        Set-Slot $root 4 $PN::CreatePhrase('', '"引用" \ 円記号', '')
+        Set-Slot $root 7 $null   # 末尾の空き (ファイルには書かない)
         $book.Save($phrasePath)
         $again = $PB::Load($phrasePath)
         $r = $again.Root
         Check '保存: 一番上の 2 番目がグループ「社外」' ($null -ne $r.Slots[1] -and $r.Slots[1].IsGroup -and $r.Slots[1].Label -ceq '社外')
-        Check '保存: 空きの枠は空きのまま' ($null -eq $r.Slots[0] -and $null -eq $r.Slots[9])
-        Check '保存: 入れ子のグループの中の定型文 (0 番) も戻る' ($r.Slots[1].Slots[0].IsGroup -and $r.Slots[1].Slots[0].Slots[9].Text -ceq "いつもお世話になっております。`r`n`t株式会社 A&B")
+        Check '保存: 途中の空きの枠は空きのまま' ($null -eq $r.Slots[0] -and $null -eq $r.Slots[2] -and $null -eq $r.Slots[3])
+        Check '保存: 読むと末尾の空きはちょうど 1 つ' ($r.Slots.Count -eq 6 -and $null -eq $r.Slots[5]) "count=$($r.Slots.Count)"
+        Check '保存: 末尾の空きの枠はファイルに書かない' ((Get-Content -LiteralPath $phrasePath -Raw -Encoding UTF8) -notmatch 'null\s*\]')
+        Check '保存: 入れ子のグループの中の定型文 (25 番。20 個より後も) も戻る' ($r.Slots[1].Slots[0].IsGroup -and $r.Slots[1].Slots[0].Slots[24].Text -ceq "いつもお世話になっております。`r`n`t株式会社 A&B")
         Check '保存: 表示名も戻る' ($r.Slots[1].Slots[2].Label -ceq '締め' -and $r.Slots[1].Slots[2].Title -ceq '締め')
         Check '保存: 記号を含む本文も戻る' ($r.Slots[4].Text -ceq '"引用" \ 円記号')
         Check '保存: 手で編集できるよう、JSON は人が読める (日本語がそのまま書かれている)' ((Get-Content -LiteralPath $phrasePath -Raw -Encoding UTF8) -match '社外')
 
-        # 手で書いた JSON (枠が足りない・多すぎる・読めない種類)
+        # 手で書いた JSON (枠が少ない・多い・読めない種類)
         Set-Content -LiteralPath $phrasePath -Encoding UTF8 -Value '{"Slots":[{"Kind":"Phrase","Text":"一つ目"},null,{"Kind":"Group","Name":"G","Slots":[{"Kind":"Phrase","Text":"中"}]}]}'
         $r = $PB::Load($phrasePath).Root
-        Check '手書き: 枠が 10 個に足りなければ空きで埋める' ($r.Slots.Count -eq 10 -and $r.Slots[0].Text -ceq '一つ目' -and $null -eq $r.Slots[1] -and $null -eq $r.Slots[9])
-        Check '手書き: グループの中も 10 個にそろえる' ($r.Slots[2].IsGroup -and $r.Slots[2].Slots.Count -eq 10 -and $r.Slots[2].Slots[0].Text -ceq '中')
-        $many = '{"Slots":[' + ((1..12 | ForEach-Object { '{"Kind":"Phrase","Text":"p' + $_ + '"}' }) -join ',') + ']}'
+        Check '手書き: 書いた枠を読み、末尾に空きを 1 つ足す' ($r.Slots.Count -eq 4 -and $r.Slots[0].Text -ceq '一つ目' -and $null -eq $r.Slots[1] -and $null -eq $r.Slots[3])
+        Check '手書き: グループの中も末尾に空きを 1 つ足す' ($r.Slots[2].IsGroup -and $r.Slots[2].Slots.Count -eq 2 -and $r.Slots[2].Slots[0].Text -ceq '中' -and $null -eq $r.Slots[2].Slots[1])
+        $many = '{"Slots":[' + ((1..30 | ForEach-Object { '{"Kind":"Phrase","Text":"p' + $_ + '"}' }) -join ',') + ']}'
         Set-Content -LiteralPath $phrasePath -Encoding UTF8 -Value $many
         $r = $PB::Load($phrasePath).Root
-        Check '手書き: 11 個目以降は読み捨てる' ($r.Slots.Count -eq 10 -and $r.Slots[9].Text -ceq 'p10')
+        Check '手書き: 枠の数に上限は無い (30 個とも読む)' ($r.Slots.Count -eq 31 -and $r.Slots[29].Text -ceq 'p30' -and $null -eq $r.Slots[30]) "count=$($r.Slots.Count)"
         Set-Content -LiteralPath $phrasePath -Encoding UTF8 -Value '{"Slots":[{"Kind":"Folder","Name":"x"},{"Kind":"Phrase"},{"Kind":"Phrase","Text":""},{"Kind":"Group"}]}'
         $r = $PB::Load($phrasePath).Root
         Check '手書き: 読めない種類・本文の無い定型文は空きにする' ($null -eq $r.Slots[0] -and $null -eq $r.Slots[1] -and $null -eq $r.Slots[2])
         Check '手書き: 名前の無いグループは名前を空にして読む' ($r.Slots[3].IsGroup -and $r.Slots[3].Label -ceq '')
         # ---- ドラッグ＆ドロップの並べ替え (PhraseMoves) ----
         $PM = [Copipe.Model.PhraseMoves]
-        # root: [A, G(中: [x]), 空き, B, 満杯(10 件)]、G の中に H (グループ)
+        # root: [A, G(中: [x, H]), 空き, B, Full(10 件。空き無し)]、G の中に H (グループ)
         function New-Tree {
             $t = @{}
             $t.Root = $PN::CreateGroup('')
             $t.A = $PN::CreatePhrase('', 'A', ''); $t.B = $PN::CreatePhrase('', 'B', ''); $t.X = $PN::CreatePhrase('', 'x', '')
-            $t.G = $PN::CreateGroup('G'); $t.H = $PN::CreateGroup('H'); $t.Full = $PN::CreateGroup('満杯')
-            $t.G.Slots[0] = $t.X; $t.G.Slots[1] = $t.H
-            for ($i = 0; $i -lt 10; $i++) { $t.Full.Slots[$i] = $PN::CreatePhrase('', "f$i", '') }
-            $t.Root.Slots[0] = $t.A; $t.Root.Slots[1] = $t.G; $t.Root.Slots[3] = $t.B; $t.Root.Slots[4] = $t.Full
+            $t.G = $PN::CreateGroup('G'); $t.H = $PN::CreateGroup('H'); $t.Full = $PN::CreateGroup('空き無し')
+            Set-Slot $t.G 0 $t.X; Set-Slot $t.G 1 $t.H
+            for ($i = 0; $i -lt 10; $i++) { Set-Slot $t.Full $i $PN::CreatePhrase('', "f$i", '') }
+            Set-Slot $t.Root 0 $t.A; Set-Slot $t.Root 1 $t.G; Set-Slot $t.Root 3 $t.B; Set-Slot $t.Root 4 $t.Full
             return $t
         }
         $t = New-Tree
         Check '並べ替え: 同じ階層の定型文どうしを入れ替えられる' ($PM::Swap($t.Root, 0, $t.Root, 3) -and $t.Root.Slots[0] -eq $t.B -and $t.Root.Slots[3] -eq $t.A)
         $t = New-Tree
         Check '並べ替え: 空きの枠に移せる (元は空きになる)' ($PM::Swap($t.Root, 0, $t.Root, 2) -and $t.Root.Slots[2] -eq $t.A -and $null -eq $t.Root.Slots[0])
+        $t = New-Tree
+        Check '並べ替え: 末尾の枠を空きに移すと、末尾の空きは 1 つにそろう' ($PM::Swap($t.Root, 4, $t.Root, 2) -and $t.Root.Slots[2] -eq $t.Full -and $t.Root.Slots.Count -eq 5 -and $null -eq $t.Root.Slots[4]) "count=$($t.Root.Slots.Count)"
         $t = New-Tree
         Check '並べ替え: 定型文とグループも入れ替えられる' ($PM::Swap($t.Root, 0, $t.Root, 1) -and $t.Root.Slots[0] -eq $t.G -and $t.Root.Slots[1] -eq $t.A)
         $t = New-Tree
@@ -1426,7 +1445,8 @@ try {
         $t = New-Tree
         Check 'グループに入れる: 最初の空きに入り、元は空きになる' ($PM::MoveInto($t.Root, 0, $t.G) -and $t.G.Slots[2] -eq $t.A -and $null -eq $t.Root.Slots[0])
         $t = New-Tree
-        Check 'グループに入れる: 空きの無いグループには入れない (何も変わらない)' ((-not $PM::MoveInto($t.Root, 0, $t.Full)) -and $t.Root.Slots[0] -eq $t.A)
+        Check 'グループに入れる: 空きの無いグループには末尾に足して入れ、その後ろにまた空きができる' ($PM::MoveInto($t.Root, 0, $t.Full) -and $t.Full.Slots[10] -eq $t.A -and $t.Full.Slots.Count -eq 12 -and $null -eq $t.Full.Slots[11] -and $null -eq $t.Root.Slots[0])
+        $t = New-Tree
         Check 'グループに入れる: 自分自身には入れない' (-not $PM::CanMoveInto($t.Root, 1, $t.G))
         Check 'グループに入れる: 自分の中のグループには入れない' (-not $PM::CanMoveInto($t.Root, 1, $t.H))
         Check 'グループに入れる: 今いるグループには入れない (変わらないので)' (-not $PM::CanMoveInto($t.Root, 0, $t.Root))
@@ -1438,7 +1458,7 @@ try {
         foreach ($bad in 'これは JSON ではない', '', '{"Slots":5}', '[]') {
             Set-Content -LiteralPath $phrasePath -Encoding UTF8 -Value $bad
             $e = Get-ThrownException { $script:badBook = $PB::Load($phrasePath) }
-            Check "手書き: 壊れたファイル '$bad' でも例外にせず、空の 10 枠で読む" ($null -eq $e -and $script:badBook.Root.Slots.Count -eq 10 -and @($script:badBook.Root.Slots | Where-Object { $null -ne $_ }).Count -eq 0) "e=$e"
+            Check "手書き: 壊れたファイル '$bad' でも例外にせず、空きの枠 1 つで読む" ($null -eq $e -and $script:badBook.Root.Slots.Count -eq 1 -and $null -eq $script:badBook.Root.Slots[0]) "e=$e"
         }
     }
 
@@ -1465,9 +1485,11 @@ try {
 
         $root = $PN::CreateGroup('root')
         $g = $PN::CreateGroup('grp')
-        $root.Slots[0] = $PN::CreatePhrase('a', 'A text', '')
-        $root.Slots[1] = $g
-        $g.Slots[0] = $PN::CreatePhrase('c', 'C text', '')
+        Set-Slot $root 0 $PN::CreatePhrase('a', 'A text', '')
+        Set-Slot $root 1 $g
+        Set-Slot $root 2 $null
+        Set-Slot $g 0 $PN::CreatePhrase('c', 'C text', '')
+        Set-Slot $g 1 $null
         $origA = $root.Slots[0]
 
         $d = [Activator]::CreateInstance($BD, $F, $null, [object[]]@($root), $null)
@@ -1480,6 +1502,7 @@ try {
             (Get-BulkField $d '_nameBox').Text = 'new'
             (Get-BulkField $d '_textBox').Text = 'new text'
             Check 'まとめて編集: 空きの枠に書くと定型文ができる' ($null -ne $clone.Slots[2] -and $clone.Slots[2].Text -ceq 'new text' -and $clone.Slots[2].Name -ceq 'new')
+            Check 'まとめて編集: 末尾の空きに書くと、その下に次の空きの枠が出る' ($clone.Slots.Count -eq 4 -and $null -eq $clone.Slots[3] -and (Get-BulkField $d '_slotList').Items.Count -eq 4) "count=$($clone.Slots.Count)"
             # 種類を「開く」に変えてパスを入れる
             (Get-BulkField $d '_pathKindButton').Checked = $true
             (Get-BulkField $d '_pathBox').Text = 'https://x.example'
@@ -1489,27 +1512,26 @@ try {
             # Excel から貼り付けた形 (名前<TAB>中身、引用符の中の改行) を、グループの空きの枠に入れる
             [void](Invoke-Bulk $d 'ShowGroup' @($clone.Slots[1], 0))
             $rows = $PE::ParseTabSeparated("x`thello`r`ny`thttps://y.example`r`nz`t""line1`nline2""`r`n")
-            $pasteArgs = [object[]]@($clone.Slots[1], $rows, 0)
-            $placed = $PE.GetMethod('PasteInto').Invoke($null, $pasteArgs)
+            $placed = $PE::PasteInto($clone.Slots[1], $rows)
             $cg = $clone.Slots[1]
             Check 'まとめて編集の貼り付け: 空いている 2 番の枠から入る' ($placed[0] -eq 1 -and $cg.Slots[1].Name -ceq 'x' -and $cg.Slots[1].Text -ceq 'hello') "placed=$($placed -join ',')"
             Check 'まとめて編集の貼り付け: URL はパスになる' ($cg.Slots[2].Path -ceq 'https://y.example' -and $cg.Slots[2].Text -ceq '')
             Check 'まとめて編集の貼り付け: 引用符の中の改行は本文の改行になる' ($cg.Slots[3].Text -ceq "line1`r`nline2")
-            Check 'まとめて編集の貼り付け: 入らなかった行は無い' ($pasteArgs[2] -eq 0) "skipped=$($pasteArgs[2])"
+            Check 'まとめて編集の貼り付け: 空きが足りなければ末尾に枠を足し、最後にまた空きを 1 つ残す' ($placed.Count -eq 3 -and $cg.Slots.Count -eq 5 -and $null -eq $cg.Slots[4]) "placed=$($placed -join ',') count=$($cg.Slots.Count)"
             $t = $PE::ParseTabSeparated("x""y`t""q """"z""""""`r`n")
             Check 'まとめて編集の貼り付け: 途中の " はそのまま、引用符の中の "" は "' ($t[0][0] -ceq 'x"y' -and $t[0][1] -ceq 'q "z"')
             # 画面の貼り付け (PasteRows) と同じく、パスの入った定型文は「開く」種類にしておく
             [void](Get-BulkField $d '_pathKind').Add($cg.Slots[2])
 
             # 表示名だけの定型文は保存しない
-            [void](Invoke-Bulk $d 'ShowGroup' @($clone, 4))
+            [void](Invoke-Bulk $d 'ShowGroup' @($clone, 3))
             (Get-BulkField $d '_nameBox').Text = 'only'
             [void](Invoke-Bulk $d 'TrySave' @())
             Check 'まとめて編集: 表示名だけの定型文があると、理由を出して閉じない' ($d.DialogResult -ne 'OK' -and (Get-BulkField $d '_status').Text.Length -gt 0) "result=$($d.DialogResult)"
             (Get-BulkField $d '_nameBox').Text = ''
             [void](Invoke-Bulk $d 'TrySave' @())
             Check 'まとめて編集: 空にすれば保存できる' ($d.DialogResult -eq 'OK') "result=$($d.DialogResult)"
-            Check 'まとめて編集: 空にした定型文は空きの枠になる' ($null -eq $clone.Slots[4])
+            Check 'まとめて編集: 空にした定型文は空きの枠になる' ($null -eq $clone.Slots[3])
             Check 'まとめて編集: 「開く」の定型文は本文を空にする' ($clone.Slots[2].Text -ceq '' -and $clone.Slots[2].Path -ceq 'https://x.example')
 
             # 元の木へ戻す
@@ -2942,7 +2964,7 @@ try {
                         $allLabels = Get-PopupLabels -All
                         Check 'モード: Tab で定型文の側が効くようになる (見出し)' ((Test-Title $labels '定型文') -and -not (Test-Title $labels 'クリップボード履歴')) "labels=[$labels]"
                         Check 'モード: 効いていない履歴の側の見出しに、Tab で切り替えられることが出ている' ((Test-Title $allLabels 'Tab で切り替え') -and -not (Test-Title $labels 'Tab で切り替え')) "labels=[$allLabels]"
-                        Check 'モード: 定型文が無いときは、空きの枠が 10 個出る' ($items.Count -eq 10 -and @($items | Where-Object { $_ -cne '' }).Count -eq 0) ("items=" + (Format-Items $items))
+                        Check 'モード: 定型文が無いときは、空きの枠が 1 つだけ出る' ($items.Count -eq 1 -and @($items | Where-Object { $_ -cne '' }).Count -eq 0) ("items=" + (Format-Items $items))
                         Check 'モード: 切り替えても小窓は出たまま' ($W::IsWindowVisible($popup))
                         Send-Key 0x31 1   # 1
                         $digitMs = Wait-Pumping { $box.Text -ceq '前:1' } 2000
@@ -3078,9 +3100,13 @@ try {
                         [void](Wait-Until { $W::IsWindowVisible($popup) } 1000)
                         Send-Key 0x09 1
                         $labels = Get-PopupLabels
+                        # この先の検証は一番上の階層から始めるので、Esc で 1 つ上 (一番上) に戻しておく
+                        Send-Key 0x1B 1
+                        $topLabels = Get-PopupLabels
                         Invoke-HotkeyRelease
                         [void](Wait-Until { -not $W::IsWindowVisible($popup) } 1000)
-                        Check '定型文: 開き直すと一番上から' (Test-Title $labels '定型文') "labels=[$labels]"
+                        Check '定型文: 開き直すと前にいた階層 (社外) から' (Test-Title $labels '定型文 > 社外') "labels=[$labels]"
+                        Check '定型文: そこから Esc で一番上に戻る' (Test-Title $topLabels '定型文') "labels=[$topLabels]"
 
                         # 空きの枠は、貼り付けの操作の設定によらず、1 回のクリックで登録画面を出す。取り消せば何も変わらない
                         function Find-VisibleTitle([string]$Title) {
