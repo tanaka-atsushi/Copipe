@@ -79,7 +79,7 @@ Drag the popup's edge or corner to resize it (the two sides always share the wid
   (on a snippet group, → still opens it and ← inside a group still goes up one level). With the mouse you can use either side directly.
   The selected row on the inactive side turns light gray and becomes blue again when you switch back.
   The popup always opens with the history side active.
-- Each level has ten slots. A slot holds a **snippet** or a **group**, and groups can be nested as deep as you like.
+- A level has as many slots as you need: there is always one empty slot at the end, and filling it adds another. A slot holds a **snippet** or a **group**, and groups can be nested as deep as you like.
 - Drag a history row onto an empty snippet slot to save it as a snippet. Drop it on a group (or a level name in the header) to put it in that group's first free slot;
   hold it over a group for a second to open it.
 - Select a snippet to type it. Select a group to open it (a single click always opens a group, whatever *Paste with* is set to).
@@ -94,9 +94,9 @@ Drag the popup's edge or corner to resize it (the two sides always share the wid
   The box you put the cursor in gets a red **●** and a red frame; the other is grayed out (**○**) and is not saved.
   You can still click in the gray one to switch to it.
 - **Edit in bulk...** (in the right-click menu, the tray menu and Settings) opens an editor laid out like the popup:
-  groups on the left, the 10 slots of the chosen group in the middle, and the chosen slot on the right.
+  groups on the left, the slots of the chosen group in the middle, and the chosen slot on the right.
   Pick a type (type text / open a file, folder or URL / group) and fill in the field for it; typing in an empty slot adds a snippet.
-  *Paste from Excel etc.* puts copied rows (name, contents) into the free slots of the current group. Nothing is saved until you click OK. **Esc** goes back up one level, and you can click a level name in the header to jump to it.
+  *Paste from Excel etc.* puts copied rows (name, contents) into the free slots of the current group, adding slots at the end when needed. Nothing is saved until you click OK. **Esc** goes back up one level, and you can click a level name in the header to jump to it.
 - Right-click a slot to add, edit, rename, delete or pin to history (deleting asks for confirmation first).
   The popup comes back at the same level after the dialog closes. Drag slots to move them, or drop one on a group to put it inside.
 - A snippet can also open a file or folder (the *File...* and *Folder...* buttons in the snippet dialog).

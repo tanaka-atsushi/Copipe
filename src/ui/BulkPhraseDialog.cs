@@ -7,7 +7,7 @@ using Copipe.Model;
 namespace Copipe.UI
 {
     /// <summary>
-    /// 定型文の一括登録・一括編集。小窓と同じ「グループ → 10 個の枠」の形で、まとめて見て直せる。
+    /// 定型文の一括登録・一括編集。小窓と同じ「グループ → 枠の並び」の形で、まとめて見て直せる。
     /// 左にグループの木、真ん中に選んだグループの 1〜9、0 の枠、右に選んだ枠の中身 (種類と、その種類の欄だけ)。
     /// Excel などからコピーした行を、今のグループの空きの枠にまとめて入れられる。
     /// 定型文の複製を編集し、OK で確かめてから呼び出し側が元に戻す (ApplyTo)。キャンセルなら何も変わらない。
@@ -128,10 +128,6 @@ namespace Copipe.UI
             _slotList.DrawMode = DrawMode.OwnerDrawFixed;
             _slotList.ItemHeight = Scaled(30);
             _slotList.IntegralHeight = false;
-            for (int i = 0; i < PhraseNode.SlotCount; i++)
-            {
-                _slotList.Items.Add(i);
-            }
             _slotList.DrawItem += OnDrawSlot;
             _slotList.SelectedIndexChanged += delegate
             {
@@ -176,7 +172,7 @@ namespace Copipe.UI
             y += Scaled(22);
             _textKind = KindButton("textKind", Lang.T("文字を入力する", "Type text"), y);
             _pathKindButton = KindButton("pathKind", Lang.T("ファイル・フォルダー・URL を開く", "Open a file, folder or URL"), y + Scaled(24));
-            _groupKind = KindButton("groupKind", Lang.T("グループ (中に 10 個の枠を持つ)", "Group (holds 10 more slots)"), y + Scaled(48));
+            _groupKind = KindButton("groupKind", Lang.T("グループ (中に定型文やグループを入れる)", "Group (holds more snippets and groups)"), y + Scaled(48));
             editor.Controls.Add(_textKind);
             editor.Controls.Add(_pathKindButton);
             editor.Controls.Add(_groupKind);
@@ -306,10 +302,8 @@ namespace Copipe.UI
         /// </summary>
         public void ApplyTo(PhraseNode root)
         {
-            for (int i = 0; i < root.Slots.Length; i++)
-            {
-                root.Slots[i] = _root.Slots[i];
-            }
+            root.Slots.Clear();
+            root.Slots.AddRange(_root.Slots);
         }
 
         /// <summary>元の定型文・グループに当たる、編集後のもの (種類を変えたものは null。消したものは木に無い)。</summary>
@@ -480,15 +474,47 @@ namespace Copipe.UI
             return null;
         }
 
-        /// <summary>グループの 10 個の枠を真ん中に出し、slot 番目を選ぶ。</summary>
+        /// <summary>グループの枠を真ん中に出し、slot 番目を選ぶ。</summary>
         private void ShowGroup(PhraseNode group, int slot)
         {
             _group = group;
             SelectTreeNode(group);
             _slot = slot;
+            SyncSlotList();
             _slotList.Invalidate();
-            _slotList.SelectedIndex = slot;
+            _slotList.SelectedIndex = _slot;
             ShowSlot();
+        }
+
+        /// <summary>
+        /// 枠の一覧の行数を、グループの枠の数 (末尾の空き 1 つを含む) に合わせる。
+        /// 選んでいた枠が無くなったら、最後の枠を選ぶ。
+        /// </summary>
+        private void SyncSlotList()
+        {
+            _group.FitSlots();
+            _slotList.BeginUpdate();
+            try
+            {
+                while (_slotList.Items.Count < _group.Slots.Count)
+                {
+                    _slotList.Items.Add(_slotList.Items.Count);
+                }
+                while (_slotList.Items.Count > _group.Slots.Count)
+                {
+                    _slotList.Items.RemoveAt(_slotList.Items.Count - 1);
+                }
+            }
+            finally
+            {
+                _slotList.EndUpdate();
+            }
+            if (_slot >= _group.Slots.Count)
+            {
+                _slot = _group.Slots.Count - 1;
+                _slotList.SelectedIndex = _slot;
+                ShowSlot();
+            }
         }
 
         private PhraseNode Current
@@ -556,7 +582,7 @@ namespace Copipe.UI
 
         private void OnDrawSlot(object sender, DrawItemEventArgs e)
         {
-            if (e.Index < 0 || _group == null)
+            if (e.Index < 0 || _group == null || e.Index >= _group.Slots.Count)
             {
                 return;
             }
@@ -635,6 +661,8 @@ namespace Copipe.UI
                 }
                 _group.Slots[_slot] = node;
                 _clearButton.Enabled = true;
+                // 末尾の空きに書き始めたら、その下に次の空きを出す
+                SyncSlotList();
             }
             node.Name = _nameBox.Text;
             if (!node.IsGroup)
@@ -689,6 +717,7 @@ namespace Copipe.UI
                 }
                 _group.Slots[_slot] = PhraseNode.CreateGroup(node == null ? string.Empty : node.Name);
                 _dirty = true;
+                SyncSlotList();
                 BuildTree();
                 ShowSlot();
                 _slotList.Invalidate();
@@ -748,6 +777,7 @@ namespace Copipe.UI
             _group.Slots[_slot] = null;
             _pathKind.Remove(node);
             _dirty = true;
+            SyncSlotList();
             if (node.IsGroup)
             {
                 BuildTree();
@@ -760,7 +790,7 @@ namespace Copipe.UI
         private void MoveSlot(int step)
         {
             int to = _slot + step;
-            if (to < 0 || to >= PhraseNode.SlotCount)
+            if (to < 0 || to >= _group.Slots.Count)
             {
                 return;
             }
@@ -769,6 +799,7 @@ namespace Copipe.UI
             _group.Slots[_slot] = other;
             _group.Slots[to] = moving;
             _dirty = true;
+            SyncSlotList();
             if ((moving != null && moving.IsGroup) || (other != null && other.IsGroup))
             {
                 // 木の並びも枠の順にする
@@ -854,7 +885,7 @@ namespace Copipe.UI
                 return;
             }
             // 書き始めて消した定型文の枠も、空きとして使う
-            for (int i = 0; i < _group.Slots.Length; i++)
+            for (int i = 0; i < _group.Slots.Count; i++)
             {
                 if (_group.Slots[i] != null && IsBlank(_group.Slots[i]))
                 {
@@ -862,8 +893,7 @@ namespace Copipe.UI
                     _group.Slots[i] = null;
                 }
             }
-            int skipped;
-            List<int> placed = PhraseEditing.PasteInto(_group, PhraseEditing.ParseTabSeparated(text), out skipped);
+            List<int> placed = PhraseEditing.PasteInto(_group, PhraseEditing.ParseTabSeparated(text));
             foreach (int slot in placed)
             {
                 PhraseNode node = _group.Slots[slot];
@@ -877,14 +907,11 @@ namespace Copipe.UI
                 _dirty = true;
                 ShowGroup(_group, placed[0]);
             }
+            SyncSlotList();
             _slotList.Invalidate();
             string message = Lang.T(placed.Count + " 件を「" + GroupName(_group) + "」の空いている枠に入れました。",
                                     placed.Count + " item(s) added to free slots in \"" + GroupName(_group) + "\".");
-            if (skipped > 0)
-            {
-                message += Lang.T(" 空きが足りず、" + skipped + " 件は入りませんでした。", " " + skipped + " did not fit (no free slots).");
-            }
-            ShowStatus(message, skipped > 0 || placed.Count == 0);
+            ShowStatus(message, placed.Count == 0);
         }
 
         private void ShowStatus(string text, bool error)
@@ -921,7 +948,7 @@ namespace Copipe.UI
         {
             problemGroup = null;
             problemSlot = -1;
-            for (int i = 0; i < group.Slots.Length; i++)
+            for (int i = 0; i < group.Slots.Count; i++)
             {
                 PhraseNode node = group.Slots[i];
                 if (node == null)

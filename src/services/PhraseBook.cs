@@ -9,8 +9,8 @@ using Copipe.Model;
 namespace Copipe.Services
 {
     /// <summary>
-    /// 定型文の読み書き。一番上の階層 (Root) もグループと同じく 10 個の枠を持つ。
-    /// 手で書いたファイルも読めるよう、枠の数の過不足や読めない項目は直して読む。
+    /// 定型文の読み書き。一番上の階層 (Root) もグループと同じ枠の並びを持つ (数に上限は無い)。
+    /// 手で書いたファイルも読めるよう、読めない項目は空きの枠にして読む。
     /// </summary>
     public sealed class PhraseBook
     {
@@ -39,7 +39,7 @@ namespace Copipe.Services
             }
         }
 
-        /// <summary>読み込む。ファイルが無い・壊れているときは空の 10 枠にする (例外は投げない)。</summary>
+        /// <summary>読み込む。ファイルが無い・壊れているときは空にする (例外は投げない)。</summary>
         public static PhraseBook Load(string path)
         {
             PhraseBook book = new PhraseBook();
@@ -110,11 +110,12 @@ namespace Copipe.Services
             {
                 return;
             }
-            // 足りない枠は空きのまま、11 個目以降は読み捨てる
-            for (int i = 0; i < slots.Count && i < PhraseNode.SlotCount; i++)
+            group.Slots.Clear();
+            foreach (SlotData slot in slots)
             {
-                group.Slots[i] = FromData(slots[i], depth + 1);
+                group.Slots.Add(FromData(slot, depth + 1));
             }
+            group.FitSlots();
         }
 
         private static PhraseNode FromData(SlotData data, int depth)
@@ -138,10 +139,16 @@ namespace Copipe.Services
             return null;
         }
 
-        private static List<SlotData> ToData(PhraseNode[] slots)
+        private static List<SlotData> ToData(List<PhraseNode> slots)
         {
-            List<SlotData> list = new List<SlotData>(slots.Length);
-            foreach (PhraseNode node in slots)
+            // 末尾の空きの枠は書かない (読むときに 1 つ足す)
+            int count = slots.Count;
+            while (count > 0 && slots[count - 1] == null)
+            {
+                count--;
+            }
+            List<SlotData> list = new List<SlotData>(count);
+            foreach (PhraseNode node in slots.GetRange(0, count))
             {
                 if (node == null)
                 {

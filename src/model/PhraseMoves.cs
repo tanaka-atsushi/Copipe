@@ -31,17 +31,23 @@ namespace Copipe.Model
             return false;
         }
 
-        /// <summary>グループの最初の空きの枠。空きが無ければ -1。</summary>
+        /// <summary>グループの最初の空きの枠。空きが無ければ末尾の次 (Slots.Count)。</summary>
         public static int FirstEmptySlot(PhraseNode group)
         {
-            for (int i = 0; i < group.Slots.Length; i++)
+            int index = group.Slots.IndexOf(null);
+            return index >= 0 ? index : group.Slots.Count;
+        }
+
+        /// <summary>グループの最初の空きの枠に入れる (空きが無ければ末尾に足す)。</summary>
+        public static void Place(PhraseNode group, PhraseNode node)
+        {
+            int index = FirstEmptySlot(group);
+            if (index == group.Slots.Count)
             {
-                if (group.Slots[i] == null)
-                {
-                    return i;
-                }
+                group.Slots.Add(null);
             }
-            return -1;
+            group.Slots[index] = node;
+            group.FitSlots();
         }
 
         /// <summary>
@@ -79,12 +85,14 @@ namespace Copipe.Model
             PhraseNode node = fromGroup.Slots[fromIndex];
             fromGroup.Slots[fromIndex] = toGroup.Slots[toIndex];
             toGroup.Slots[toIndex] = node;
+            fromGroup.FitSlots();
+            toGroup.FitSlots();
             return true;
         }
 
         /// <summary>
         /// fromGroup の fromIndex 番目を、グループ target の最初の空きに入れられるか。
-        /// 今いる階層・自分自身・自分の中のグループ・空きの無いグループには入れない。
+        /// 今いる階層・自分自身・自分の中のグループには入れない。
         /// </summary>
         public static bool CanMoveInto(PhraseNode fromGroup, int fromIndex, PhraseNode target)
         {
@@ -93,11 +101,7 @@ namespace Copipe.Model
             {
                 return false;
             }
-            if (Contains(node, target))
-            {
-                return false;
-            }
-            return FirstEmptySlot(target) >= 0;
+            return !Contains(node, target);
         }
 
         /// <summary>グループ target の最初の空きに入れる。できなければ何もせず false。</summary>
@@ -107,14 +111,15 @@ namespace Copipe.Model
             {
                 return false;
             }
-            target.Slots[FirstEmptySlot(target)] = fromGroup.Slots[fromIndex];
+            Place(target, fromGroup.Slots[fromIndex]);
             fromGroup.Slots[fromIndex] = null;
+            fromGroup.FitSlots();
             return true;
         }
 
         private static bool IsSlot(PhraseNode group, int index)
         {
-            return group != null && group.IsGroup && index >= 0 && index < group.Slots.Length;
+            return group != null && group.IsGroup && index >= 0 && index < group.Slots.Count;
         }
 
         private static PhraseNode SlotAt(PhraseNode group, int index)

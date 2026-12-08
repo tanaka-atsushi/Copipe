@@ -183,16 +183,18 @@ foreach ($langName in 'Japanese', 'English') {
     # 定型文の一括編集。長いグループ名・複数行の本文・パスを入れた定型文で撮る。
     # 文字の枠・開く枠・グループの枠・空きの枠を選んだ状態、深いグループを開いた状態、
     # 表示名だけで中身の無い定型文で OK を押し、赤字の説明が出た状態
+    # 枠の数は決まっていないので、途中を空きにして置くときは空きの枠を足してから入れる
+    $put = { param($group, [int]$index, $node) while ($group.Slots.Count -le $index) { $group.Slots.Add($null) }; $group.Slots[$index] = $node }
     $newBulk = {
         $root = $PN.GetMethod('CreateGroup').Invoke($null, @('root'))
         $outer = $PN.GetMethod('CreateGroup').Invoke($null, @($(if ($ja) { '社外のお客さま' } else { 'External customers' })))
         $inner = $PN.GetMethod('CreateGroup').Invoke($null, @($groupName))
-        $root.Slots[0] = $PN.GetMethod('CreatePhrase').Invoke($null, @('addr', '東京都千代田区丸の内 1-1-1', ''))
-        $root.Slots[1] = $PN.GetMethod('CreatePhrase').Invoke($null, @('gh', '', 'https://github.com/tanaka-atsushi/Copipe'))
-        $root.Slots[2] = $outer
-        $outer.Slots[0] = $PN.GetMethod('CreatePhrase').Invoke($null, @('thanks', $text, ''))
-        $outer.Slots[3] = $inner
-        $inner.Slots[2] = $PN.GetMethod('CreatePhrase').Invoke($null, @($title, '', $path))
+        & $put $root 0 ($PN.GetMethod('CreatePhrase').Invoke($null, @('addr', '東京都千代田区丸の内 1-1-1', '')))
+        & $put $root 1 ($PN.GetMethod('CreatePhrase').Invoke($null, @('gh', '', 'https://github.com/tanaka-atsushi/Copipe')))
+        & $put $root 2 ($outer)
+        & $put $outer 0 ($PN.GetMethod('CreatePhrase').Invoke($null, @('thanks', $text, '')))
+        & $put $outer 3 ($inner)
+        & $put $inner 2 ($PN.GetMethod('CreatePhrase').Invoke($null, @($title, '', $path)))
         return [Activator]::CreateInstance($BD, $F, $null, [object[]]@($root), $null)
     }
     $showSlot = {
@@ -205,11 +207,11 @@ foreach ($langName in 'Japanese', 'English') {
     Save-Shot (& $newBulk) "$langName-bulk-text" { param($dlg) & $showSlot $dlg @() 0 }
     Save-Shot (& $newBulk) "$langName-bulk-path" { param($dlg) & $showSlot $dlg @() 1 }
     Save-Shot (& $newBulk) "$langName-bulk-group" { param($dlg) & $showSlot $dlg @() 2 }
-    Save-Shot (& $newBulk) "$langName-bulk-empty" { param($dlg) & $showSlot $dlg @() 5 }
+    Save-Shot (& $newBulk) "$langName-bulk-empty" { param($dlg) & $showSlot $dlg @() 3 }
     Save-Shot (& $newBulk) "$langName-bulk-deep" { param($dlg) & $showSlot $dlg @(2, 3) 2 }
     Save-Shot (& $newBulk) "$langName-bulk-error" {
         param($dlg)
-        & $showSlot $dlg @() 4
+        & $showSlot $dlg @() 3
         $BD.GetField('_nameBox', $F).GetValue($dlg).Text = 'only a name'
         [void]$BD.GetMethod('TrySave', $F).Invoke($dlg, @())
         [System.Windows.Forms.Application]::DoEvents()

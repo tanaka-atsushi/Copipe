@@ -492,8 +492,8 @@ namespace Copipe
                 return;
             }
 
-            PhraseNode[] slots = CurrentPhraseGroup.Slots;
-            if (index < 0 || index >= slots.Length || slots[index] == null)
+            List<PhraseNode> slots = CurrentPhraseGroup.Slots;
+            if (index < 0 || index >= slots.Count || slots[index] == null)
             {
                 // 空きの枠は何もしない
                 return;
@@ -645,7 +645,7 @@ namespace Copipe
                         PhraseNode left = _phrasePath[_phrasePath.Count - 1];
                         _phrasePath.RemoveAt(_phrasePath.Count - 1);
                         ShowPhraseLevel();
-                        _popup.SelectItem(Array.IndexOf(CurrentPhraseGroup.Slots, left));
+                        _popup.SelectItem(CurrentPhraseGroup.Slots.IndexOf(left));
                     }
                     else if (_mode == PopupMode.Phrases)
                     {
@@ -688,7 +688,7 @@ namespace Copipe
                 }
                 PhraseNode[] parents = _searchParents[candidate];
                 PhraseNode parent = parents.Length == 0 ? _phrases.Root : parents[parents.Length - 1];
-                int slot = Array.IndexOf(parent.Slots, _searchResults[candidate]);
+                int slot = parent.Slots.IndexOf(_searchResults[candidate]);
                 if (slot >= 0)
                 {
                     EditSlotLater(parents, slot);
@@ -696,7 +696,7 @@ namespace Copipe
                 return;
             }
             int selected = _popup.SelectedIndex;
-            if (_mode == PopupMode.Phrases && selected >= 0 && selected < CurrentPhraseGroup.Slots.Length)
+            if (_mode == PopupMode.Phrases && selected >= 0 && selected < CurrentPhraseGroup.Slots.Count)
             {
                 EditSlotLater(_phrasePath.ToArray(), selected);
             }
@@ -706,7 +706,7 @@ namespace Copipe
         private void OnEmptyRowClicked(int index)
         {
             PhraseNode group = CurrentPhraseGroup;
-            if (_dialogOpen || RowMenu.IsOpen || _mode != PopupMode.Phrases || index < 0 || index >= group.Slots.Length ||
+            if (_dialogOpen || RowMenu.IsOpen || _mode != PopupMode.Phrases || index < 0 || index >= group.Slots.Count ||
                 group.Slots[index] != null)
             {
                 return;
@@ -741,7 +741,7 @@ namespace Copipe
         {
             int selected = _popup.SelectedIndex;
             PhraseNode group = CurrentPhraseGroup;
-            if (_mode != PopupMode.Phrases || selected < 0 || selected >= group.Slots.Length || group.Slots[selected] != null)
+            if (_mode != PopupMode.Phrases || selected < 0 || selected >= group.Slots.Count || group.Slots[selected] != null)
             {
                 return false;
             }
@@ -754,8 +754,8 @@ namespace Copipe
         private bool EnterSelectedGroup()
         {
             int selected = _popup.SelectedIndex;
-            PhraseNode[] slots = CurrentPhraseGroup.Slots;
-            if (_mode != PopupMode.Phrases || selected < 0 || selected >= slots.Length ||
+            List<PhraseNode> slots = CurrentPhraseGroup.Slots;
+            if (_mode != PopupMode.Phrases || selected < 0 || selected >= slots.Count ||
                 slots[selected] == null || !slots[selected].IsGroup)
             {
                 return false;
@@ -948,7 +948,9 @@ namespace Copipe
             // 空きの枠も ↑↓ で選べる (Enter で登録画面を出す)
             pane.SelectEmptyRows = true;
 
-            List<PopupRow> rows = new List<PopupRow>(PhraseNode.SlotCount);
+            // 登録・削除のあとも、末尾にちょうど 1 つ空きの枠が出るようにそろえる
+            CurrentPhraseGroup.FitSlots();
+            List<PopupRow> rows = new List<PopupRow>(CurrentPhraseGroup.Slots.Count);
             foreach (PhraseNode node in CurrentPhraseGroup.Slots)
             {
                 if (node == null)
@@ -989,7 +991,7 @@ namespace Copipe
                 return;
             }
             PhraseNode group = CurrentPhraseGroup;
-            if (_mode != PopupMode.Phrases || index < 0 || index >= group.Slots.Length || group.Slots[index] == null)
+            if (_mode != PopupMode.Phrases || index < 0 || index >= group.Slots.Count || group.Slots[index] == null)
             {
                 _popup.CancelDrag();
                 return;
@@ -1016,7 +1018,7 @@ namespace Copipe
                 case DropKind.Swap:
                     return PhraseMoves.CanSwap(_dragGroup, _dragIndex, current, target.Index);
                 case DropKind.Into:
-                    return target.Index >= 0 && target.Index < current.Slots.Length &&
+                    return target.Index >= 0 && target.Index < current.Slots.Count &&
                            PhraseMoves.CanMoveInto(_dragGroup, _dragIndex, current.Slots[target.Index]);
                 case DropKind.Level:
                     return PhraseMoves.CanMoveInto(_dragGroup, _dragIndex, LevelGroup(target.Index));
@@ -1042,8 +1044,8 @@ namespace Copipe
             PhraseNode dragged = _dragGroup != null ? _dragGroup.Slots[_dragIndex] : null;
             if (target.Kind == DropKind.Into)
             {
-                PhraseNode[] slots = CurrentPhraseGroup.Slots;
-                if (target.Index < 0 || target.Index >= slots.Length || slots[target.Index] == null ||
+                List<PhraseNode> slots = CurrentPhraseGroup.Slots;
+                if (target.Index < 0 || target.Index >= slots.Count || slots[target.Index] == null ||
                     !slots[target.Index].IsGroup || (dragged != null && PhraseMoves.Contains(dragged, slots[target.Index])))
                 {
                     return;
@@ -1103,7 +1105,7 @@ namespace Copipe
                     moved = PhraseMoves.Swap(fromGroup, fromIndex, current, target.Index);
                     break;
                 case DropKind.Into:
-                    moved = target.Index >= 0 && target.Index < current.Slots.Length &&
+                    moved = target.Index >= 0 && target.Index < current.Slots.Count &&
                             PhraseMoves.MoveInto(fromGroup, fromIndex, current.Slots[target.Index]);
                     break;
                 case DropKind.Level:
@@ -1200,7 +1202,12 @@ namespace Copipe
                 int slot = PhraseDropSlot(target, out group);
                 if (slot >= 0)
                 {
+                    if (slot == group.Slots.Count)
+                    {
+                        group.Slots.Add(null);
+                    }
                     group.Slots[slot] = PhraseFromHistory(text);
+                    group.FitSlots();
                     SavePhrases();
                 }
                 if (_popup.Visible)
@@ -1239,15 +1246,15 @@ namespace Copipe
         /// </summary>
         private int PhraseDropSlot(DropTarget target, out PhraseNode group)
         {
-            PhraseNode[] slots = CurrentPhraseGroup.Slots;
+            List<PhraseNode> slots = CurrentPhraseGroup.Slots;
             group = null;
             switch (target.Kind)
             {
                 case DropKind.Swap:
                     group = CurrentPhraseGroup;
-                    return target.Index >= 0 && target.Index < slots.Length && slots[target.Index] == null ? target.Index : -1;
+                    return target.Index >= 0 && target.Index < slots.Count && slots[target.Index] == null ? target.Index : -1;
                 case DropKind.Into:
-                    group = target.Index >= 0 && target.Index < slots.Length ? slots[target.Index] : null;
+                    group = target.Index >= 0 && target.Index < slots.Count ? slots[target.Index] : null;
                     break;
                 case DropKind.Level:
                     // 今いる階層は、空きの枠に直接落とせばよいので対象にしない
@@ -1447,7 +1454,7 @@ namespace Copipe
                 return;
             }
             PhraseNode group = CurrentPhraseGroup;
-            if (index < 0 || index >= group.Slots.Length)
+            if (index < 0 || index >= group.Slots.Count)
             {
                 return;
             }
@@ -1466,7 +1473,7 @@ namespace Copipe
             }
             PhraseNode[] parents = _searchParents[index];
             PhraseNode group = parents.Length == 0 ? _phrases.Root : parents[parents.Length - 1];
-            int slot = Array.IndexOf(group.Slots, _searchResults[index]);
+            int slot = group.Slots.IndexOf(_searchResults[index]);
             if (slot < 0)
             {
                 return;
@@ -1576,7 +1583,7 @@ namespace Copipe
                 return;
             }
             PhraseNode group = CurrentPhraseGroup;
-            if (_dialogOpen || _mode != PopupMode.Phrases || index < 0 || index >= group.Slots.Length ||
+            if (_dialogOpen || _mode != PopupMode.Phrases || index < 0 || index >= group.Slots.Count ||
                 group.Slots[index] != null)
             {
                 return;
@@ -1965,7 +1972,7 @@ namespace Copipe
                 foreach (PhraseNode group in _phrasePath)
                 {
                     PhraseNode mapped = dialog.Map(group);
-                    if (mapped == null || !mapped.IsGroup || Array.IndexOf(parent.Slots, mapped) < 0)
+                    if (mapped == null || !mapped.IsGroup || parent.Slots.IndexOf(mapped) < 0)
                     {
                         break;
                     }

@@ -19,9 +19,10 @@ namespace Copipe.Model
             if (node.IsGroup)
             {
                 copy = PhraseNode.CreateGroup(node.Name);
-                for (int i = 0; i < node.Slots.Length; i++)
+                copy.Slots.Clear();
+                foreach (PhraseNode child in node.Slots)
                 {
-                    copy.Slots[i] = node.Slots[i] == null ? null : Clone(node.Slots[i], map);
+                    copy.Slots.Add(child == null ? null : Clone(child, map));
                 }
             }
             else
@@ -93,13 +94,12 @@ namespace Copipe.Model
 
         /// <summary>
         /// 貼り付けた表 (1 行が 1 つ。列が 2 つ以上なら 1 列目が表示名、2 列目が中身。1 列なら中身だけ) を、
-        /// グループの空いている枠に前から入れる。中身が開くものの書き方ならパス、それ以外は本文にする。
-        /// 入れた枠の位置を返す。空きが足りなかった行の数を skipped に返す。中身の無い行は飛ばす。
+        /// グループの空いている枠に前から入れる (足りなければ末尾に足す)。中身が開くものの書き方ならパス、それ以外は本文にする。
+        /// 入れた枠の位置を返す。中身の無い行は飛ばす。
         /// </summary>
-        public static List<int> PasteInto(PhraseNode group, IList<List<string>> rows, out int skipped)
+        public static List<int> PasteInto(PhraseNode group, IList<List<string>> rows)
         {
             List<int> placed = new List<int>();
-            skipped = 0;
             int slot = 0;
             foreach (List<string> row in rows)
             {
@@ -109,20 +109,20 @@ namespace Copipe.Model
                 {
                     continue;
                 }
-                while (slot < group.Slots.Length && group.Slots[slot] != null)
+                while (slot < group.Slots.Count && group.Slots[slot] != null)
                 {
                     slot++;
                 }
-                if (slot >= group.Slots.Length)
+                if (slot >= group.Slots.Count)
                 {
-                    skipped++;
-                    continue;
+                    group.Slots.Add(null);
                 }
                 group.Slots[slot] = LooksLikePath(value)
                     ? PhraseNode.CreatePhrase(title, string.Empty, value.Trim())
                     : PhraseNode.CreatePhrase(title, value, string.Empty);
                 placed.Add(slot);
             }
+            group.FitSlots();
             return placed;
         }
 
