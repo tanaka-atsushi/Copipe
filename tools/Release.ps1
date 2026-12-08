@@ -80,7 +80,7 @@ try {
     $changes = [IO.File]::ReadAllText($notesFile).Trim()
     $notes = @"
 Copipe shows your clipboard history next to the mouse cursor while you hold a hotkey.
-Click an item (or press its number key) to type it into the app you are using.
+Click an item (or pick it with the arrow keys and Enter) to type it into the app you are using.
 
 ## Download
 
