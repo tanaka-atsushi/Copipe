@@ -307,11 +307,11 @@ namespace Copipe
             _searchResults.Clear();
             _searchParents.Clear();
 
-            // 開くときはいつもクリップボード履歴から。定型文も一番上の階層から
+            // 開くときはいつもクリップボード履歴から。定型文は前に開いていた階層から
             _mode = PopupMode.History;
-            _phrasePath.Clear();
-            // 定型文も最初から見える・探せるので、書き換えられていれば読み直しておく
+            // 定型文も最初から見える・探せるので、書き換えられていれば読み直しておく (読み直したら一番上から)
             ReloadPhrasesIfChanged();
+            TrimPhrasePath();
             ShowMode();
             // 履歴の 1 番 (無ければ一番上のピン止め) を選んでおく。Enter ですぐ使える
             int first = _popup.ItemAt(_popup.PinnedCount) != null ? _popup.PinnedCount : 0;
@@ -881,6 +881,24 @@ namespace Copipe
             // 読み直すと前のグループは使えないので、一番上から
             _phrasePath.Clear();
             return true;
+        }
+
+        /// <summary>
+        /// 覚えている定型文の階層のうち、今も木の中にある所までを残す
+        /// (検索の候補のメニューなどで、途中のグループが消されていれば、その手前まで)。
+        /// </summary>
+        private void TrimPhrasePath()
+        {
+            PhraseNode parent = _phrases.Root;
+            for (int i = 0; i < _phrasePath.Count; i++)
+            {
+                if (!parent.Slots.Contains(_phrasePath[i]))
+                {
+                    _phrasePath.RemoveRange(i, _phrasePath.Count - i);
+                    return;
+                }
+                parent = _phrasePath[i];
+            }
         }
 
         /// <summary>今いる定型文の階層 (一番上ならルート)。</summary>

@@ -78,7 +78,7 @@ Drag the popup's edge or corner to resize it (the two sides always share the wid
   Press the **mode key** (Tab by default) to switch sides, or use **← →**: → on the history side moves to snippets, and ← at the top level of snippets moves back to history
   (on a snippet group, → still opens it and ← inside a group still goes up one level). With the mouse you can use either side directly.
   The selected row on the inactive side turns light gray and becomes blue again when you switch back.
-  The popup always opens with the history side active.
+  The popup always opens with the history side active. The snippet side reopens at the level you were last in (it starts at the top again after Copipe restarts).
 - A level has as many slots as you need: there is always one empty slot at the end, and filling it adds another. A slot holds a **snippet** or a **group**, and groups can be nested as deep as you like.
 - Drag a history row onto an empty snippet slot to save it as a snippet. Drop it on a group (or a level name in the header) to put it in that group's first free slot;
   hold it over a group for a second to open it.
