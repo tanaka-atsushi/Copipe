@@ -151,6 +151,14 @@ namespace Copipe.UI
             foreach (Control control in new Control[] { _list, _header, _title, _hint })
             {
                 control.MouseDown += delegate { RaiseEngaged(); };
+                control.MouseUp += delegate(object sender, MouseEventArgs e)
+                {
+                    EventHandler back = BackClicked;
+                    if (e.Button == MouseButtons.XButton1 && !_list.IsDragging && back != null)
+                    {
+                        back(this, EventArgs.Empty);
+                    }
+                };
             }
 
             AcceptExternalDrops(this);
@@ -305,6 +313,9 @@ namespace Copipe.UI
 
         /// <summary>見出しの階層名がクリックされたとき。引数は階層 (0 が一番上)。今いる階層では出さない。</summary>
         public event Action<int> LevelClicked;
+
+        /// <summary>この欄の上でマウスの「戻る」ボタン (XButton1) が押されたとき。</summary>
+        public event EventHandler BackClicked;
 
         /// <summary>ピン止めの行の 📌 がクリックされたとき。引数は行の位置。</summary>
         public event Action<int> PinIconClicked;

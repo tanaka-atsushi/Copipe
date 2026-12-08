@@ -100,6 +100,8 @@ namespace Copipe
             _popup.RowDragStarted += OnRowDragStarted;
             _popup.DragOpenRequested += OnDragOpenRequested;
             _popup.LevelClicked += OnLevelClicked;
+            // マウスの「戻る」ボタンで、定型文の 1 つ上の階層へ (一番上では何もしない)
+            _popup.BackClicked += delegate { OnLevelClicked(_phrasePath.Count - 1); };
             _popup.PinIconClicked += OnPinIconClicked;
             _popup.PaneEngaged += OnPaneEngaged;
             _popup.SearchChanged += OnSearchChanged;

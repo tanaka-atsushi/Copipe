@@ -189,6 +189,7 @@ namespace CopipeVerify
         public static void MoveMouse(int x, int y) { SetCursorPos(x, y); mouse_event(0x0001 /* MOVE */, 0, 0, 0, UIntPtr.Zero); }
         /// <summary>マウスのホイールを回す (delta: 上へ +120、下へ -120 が 1 ノッチ)。</summary>
         public static void Wheel(int delta) { mouse_event(0x0800 /* WHEEL */, 0, 0, unchecked((uint)delta), UIntPtr.Zero); }
+        public static void BackClick() { mouse_event(0x0080 /* XDOWN */, 0, 0, 1 /* XBUTTON1 */, UIntPtr.Zero); mouse_event(0x0100 /* XUP */, 0, 0, 1, UIntPtr.Zero); }
         public static void RightClick() { mouse_event(0x0008 /* RIGHTDOWN */, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0010 /* RIGHTUP */, 0, 0, 0, UIntPtr.Zero); }
         [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
@@ -1898,6 +1899,10 @@ try {
             $settings.InsertClick = [Copipe.Services.InsertClick]$InsertClick
             $settings.HotkeyStyle = [Copipe.Services.HotkeyStyle]$Style
             $settings.ModeKey = [System.Windows.Forms.Keys]::Tab
+            # 履歴の件数と小窓の大きさも既定に (検証は 10 件・行数に合わせた大きさを前提にしている)
+            $settings.HistoryCount = [Copipe.Services.ClipboardHistory]::DefaultItems
+            $settings.PopupWidth = 0
+            $settings.PopupHeight = 0
             $settings.Save([Copipe.Services.Settings]::DefaultPath)
             $script:hotkeyKeys = $Keys
             $script:hotkeyName = [Copipe.UI.HotkeyText]::Display($Keys)
@@ -3543,6 +3548,22 @@ try {
                         [void](Wait-Pumping { Test-Title (Get-PopupLabels) '定型文' } 1000)
                         Check 'パンくず: 「定型文」をクリックすると、一気に一番上へ戻る' (Test-Title (Get-PopupLabels) '定型文') "labels=[$(Get-PopupLabels)]"
                         Check 'パンくず: クリックしても小窓は出たまま、入力もしない' ($W::IsWindowVisible($popup) -and $box.Text -ceq '前:') ("text=[" + $box.Text + "]")
+
+                        # ---- 定型文: マウスの「戻る」ボタンで 1 つ上の階層へ。一番上では何もしない (小窓も消さない) ----
+                        Use-Row 0   # 外側
+                        Use-Row 0   # 内側
+                        Check '戻るボタン: (準備) 2 階層下まで入れた' (Test-Title (Get-PopupLabels) '定型文 > 外側 > 内側') "labels=[$(Get-PopupLabels)]"
+                        $pt = Get-RowPoint 0 -Phrases
+                        [void]$W::SetCursorPos($pt.X, $pt.Y)
+                        $W::BackClick()
+                        [void](Wait-Pumping { Test-Title (Get-PopupLabels) '定型文 > 外側' } 1000)
+                        Check '戻るボタン: 1 つ上の階層へ戻る' (Test-Title (Get-PopupLabels) '定型文 > 外側') "labels=[$(Get-PopupLabels)]"
+                        $W::BackClick()
+                        [void](Wait-Pumping { Test-Title (Get-PopupLabels) '定型文' } 1000)
+                        Check '戻るボタン: もう一度押すと一番上へ' (Test-Title (Get-PopupLabels) '定型文') "labels=[$(Get-PopupLabels)]"
+                        $W::BackClick()
+                        [void](Wait-Pumping { $false } 300)
+                        Check '戻るボタン: 一番上では何もせず、小窓は出たまま、入力もしない' ((Test-Title (Get-PopupLabels) '定型文') -and $W::IsWindowVisible($popup) -and $box.Text -ceq '前:') ("labels=[$(Get-PopupLabels)] text=[" + $box.Text + "]")
                         [void]$W::SetCursorPos($boxRect.Right + 300, $boxRect.Top + 40)
                         Close-Popup
                         Check 'パンくず: クリックの後も、元のアプリが前面のまま' ($W::GetForegroundWindow() -eq $target.Handle)
