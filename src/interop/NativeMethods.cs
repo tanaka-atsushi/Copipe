@@ -269,6 +269,24 @@ namespace Copipe.Interop
         internal const int WM_MOUSEACTIVATE = 0x0021;
         internal const int MA_NOACTIVATE = 3;
 
+        // 枠の無い小窓の端をつかんで大きさを変えるため
+        internal const int WM_NCHITTEST = 0x0084;
+        internal const int WM_SIZING = 0x0214;
+        internal const int WM_EXITSIZEMOVE = 0x0232;
+        internal const int HTLEFT = 10;
+        internal const int HTRIGHT = 11;
+        internal const int HTTOP = 12;
+        internal const int HTTOPLEFT = 13;
+        internal const int HTTOPRIGHT = 14;
+        internal const int HTBOTTOM = 15;
+        internal const int HTBOTTOMLEFT = 16;
+        internal const int HTBOTTOMRIGHT = 17;
+        internal const int WMSZ_LEFT = 1;
+        internal const int WMSZ_TOP = 3;
+        internal const int WMSZ_TOPLEFT = 4;
+        internal const int WMSZ_TOPRIGHT = 5;
+        internal const int WMSZ_BOTTOMLEFT = 7;
+
         internal const uint SWP_NOSIZE = 0x0001;
         internal const uint SWP_NOACTIVATE = 0x0010;
 

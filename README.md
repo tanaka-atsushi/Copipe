@@ -72,6 +72,7 @@ Right-click a suggestion to edit, rename or delete it, the same as in the snippe
 ### Snippets
 
 The popup shows *Clipboard history* on the left and *Snippets* on the right.
+Drag the popup's edge or corner to resize it (the two sides always share the width equally). The size is remembered; until you resize it, the popup fits the number of rows.
 
 - The arrow keys, Enter and Esc work on one side at a time, the one with a blue line under its title.
   Press the **mode key** (Tab by default) to switch sides, or use **← →**: → on the history side moves to snippets, and ← at the top level of snippets moves back to history

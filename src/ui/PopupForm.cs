@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Copipe.Interop;
 
@@ -514,25 +515,133 @@ namespace Copipe.UI
             get { return new[] { _primary, _secondary }; }
         }
 
-        /// <summary>欄の行数に合わせて、小窓の大きさを決める。表示中なら、画面からはみ出さないよう位置も決め直す。</summary>
+        /// <summary>
+        /// 小窓の大きさを決める。端をつかんで変えた大きさ (CustomSize) があればそれ、無ければ欄の行数に合わせる。
+        /// 表示中なら、画面からはみ出さないよう位置も決め直す。
+        /// </summary>
         private void UpdateSize()
         {
-            int height = 0;
-            foreach (PopupPane pane in Panes)
+            Size size;
+            if (_customSize.IsEmpty)
             {
-                height = Math.Max(height, pane.ContentHeight);
+                int height = 0;
+                foreach (PopupPane pane in Panes)
+                {
+                    height = Math.Max(height, pane.ContentHeight);
+                }
+                if (_searchPanel != null)
+                {
+                    height += _searchPanel.Height;
+                }
+                int width = ScaleByDpi(BaseWidth) * 2 + _gap.Width;
+                size = new Size(Padding.Horizontal + width, Padding.Vertical + height);
             }
-            if (_searchPanel != null)
+            else
             {
-                height += _searchPanel.Height;
+                // 候補を出している間は、欄が潰れないよう最小の大きさの分だけ広げる
+                Size min = MinimumPopupSize;
+                size = new Size(Math.Max(ScaleByDpi(_customSize.Width), min.Width),
+                                Math.Max(ScaleByDpi(_customSize.Height), min.Height));
             }
-            int width = ScaleByDpi(BaseWidth) * 2 + _gap.Width;
-            Size = new Size(Padding.Left + Padding.Right + width, Padding.Top + Padding.Bottom + height);
+            Size = size;
             if (Visible)
             {
                 Place();
             }
         }
+
+        // ---- 端をつかんで大きさを変える -----------------------------------------------------
+
+        /// <summary>大きさを変えるときの、欄 1 つの最小の幅と、最小で見せる行数 (96 DPI)。</summary>
+        private const int BaseMinPaneWidth = 240;
+        private const int MinVisibleRows = 3;
+
+        private Size _customSize = Size.Empty;
+
+        /// <summary>
+        /// 端をつかんで変えた小窓の大きさ (96 DPI での値)。Empty なら今までどおり行数に合わせる。
+        /// </summary>
+        public Size CustomSize
+        {
+            get { return _customSize; }
+            set
+            {
+                _customSize = value;
+                UpdateSize();
+            }
+        }
+
+        /// <summary>端をつかんで小窓の大きさを変え終えたとき (CustomSize が変わった)。</summary>
+        public event EventHandler CustomSizeChanged;
+
+        /// <summary>欄の見出しと MinVisibleRows 行、検索窓 (出していれば候補も) が入る大きさ。</summary>
+        private Size MinimumPopupSize
+        {
+            get
+            {
+                int height = _primary.HeightForRows(MinVisibleRows);
+                if (_searchPanel != null)
+                {
+                    height += _searchPanel.Height;
+                }
+                return new Size(Padding.Horizontal + ScaleByDpi(BaseMinPaneWidth) * 2 + _gap.Width,
+                                Padding.Vertical + height);
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            // 履歴と定型文の区切りは真ん中
+            if (_primary != null)
+            {
+                _primary.Width = Math.Max(0, (ClientSize.Width - Padding.Horizontal - _gap.Width) / 2);
+            }
+            base.OnResize(e);
+        }
+
+        /// <summary>まわりの余白 (Padding) の上なら、大きさを変える端として返す。そうでなければ 0。</summary>
+        private int HitEdge(Point screen)
+        {
+            Point p = PointToClient(screen);
+            bool left = p.X < Padding.Left;
+            bool right = p.X >= ClientSize.Width - Padding.Right;
+            bool top = p.Y < Padding.Top;
+            bool bottom = p.Y >= ClientSize.Height - Padding.Bottom;
+            if (top)
+            {
+                return left ? NativeMethods.HTTOPLEFT : right ? NativeMethods.HTTOPRIGHT : NativeMethods.HTTOP;
+            }
+            if (bottom)
+            {
+                return left ? NativeMethods.HTBOTTOMLEFT : right ? NativeMethods.HTBOTTOMRIGHT : NativeMethods.HTBOTTOM;
+            }
+            return left ? NativeMethods.HTLEFT : right ? NativeMethods.HTRIGHT : 0;
+        }
+
+        /// <summary>つかんでいる端 (WMSZ_*) に合わせて、大きさを変えている枠 (RECT) を最小の大きさまで広げる。</summary>
+        private void KeepMinimum(IntPtr rect, int edge)
+        {
+            Size min = MinimumPopupSize;
+            int l = Marshal.ReadInt32(rect, 0), t = Marshal.ReadInt32(rect, 4);
+            int r = Marshal.ReadInt32(rect, 8), b = Marshal.ReadInt32(rect, 12);
+            if (r - l < min.Width)
+            {
+                bool fromLeft = edge == NativeMethods.WMSZ_LEFT || edge == NativeMethods.WMSZ_TOPLEFT || edge == NativeMethods.WMSZ_BOTTOMLEFT;
+                if (fromLeft) { l = r - min.Width; } else { r = l + min.Width; }
+            }
+            if (b - t < min.Height)
+            {
+                bool fromTop = edge == NativeMethods.WMSZ_TOP || edge == NativeMethods.WMSZ_TOPLEFT || edge == NativeMethods.WMSZ_TOPRIGHT;
+                if (fromTop) { t = b - min.Height; } else { b = t + min.Height; }
+            }
+            Marshal.WriteInt32(rect, 0, l);
+            Marshal.WriteInt32(rect, 4, t);
+            Marshal.WriteInt32(rect, 8, r);
+            Marshal.WriteInt32(rect, 12, b);
+        }
+
+        // 端をつかんで大きさを変えている間 true
+        private bool _sizing;
 
         /// <summary>
         /// 他のアプリから空きの枠の行 (0 始まり) に、ファイル・フォルダー (path) か文字列 (text) を落とされたとき。
@@ -827,6 +936,36 @@ namespace Copipe.UI
             {
                 m.Result = new IntPtr(NativeMethods.MA_NOACTIVATE);
                 return;
+            }
+            if (m.Msg == NativeMethods.WM_NCHITTEST && !IsDragging)
+            {
+                // lParam は画面の座標 (下位 16 ビットが X、上位が Y。どちらも符号付き)
+                long lp = m.LParam.ToInt64();
+                int edge = HitEdge(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+                if (edge != 0)
+                {
+                    m.Result = new IntPtr(edge);
+                    return;
+                }
+            }
+            else if (m.Msg == NativeMethods.WM_SIZING)
+            {
+                _sizing = true;
+                KeepMinimum(m.LParam, m.WParam.ToInt32());
+                m.Result = new IntPtr(1);
+                return;
+            }
+            else if (m.Msg == NativeMethods.WM_EXITSIZEMOVE && _sizing)
+            {
+                _sizing = false;
+                // 左・上の端で変えると位置も動く。この回はカーソルの近くへ置き直さない
+                _moved = true;
+                _customSize = new Size((int)Math.Round(Width * 96.0 / DeviceDpi), (int)Math.Round(Height * 96.0 / DeviceDpi));
+                EventHandler handler = CustomSizeChanged;
+                if (handler != null)
+                {
+                    handler(this, EventArgs.Empty);
+                }
             }
             base.WndProc(ref m);
         }

@@ -116,6 +116,16 @@ namespace Copipe
             _popup.DropValidator = CanDrop;
             _popup.OutsideDragData = OutsideDragData;
             _popup.InsertOnSingleClick = (_settings.InsertClick == InsertClick.Single);
+            if (_settings.PopupWidth > 0)
+            {
+                _popup.CustomSize = new Size(_settings.PopupWidth, _settings.PopupHeight);
+            }
+            _popup.CustomSizeChanged += delegate
+            {
+                _settings.PopupWidth = _popup.CustomSize.Width;
+                _settings.PopupHeight = _popup.CustomSize.Height;
+                SaveSettings();
+            };
             _inserter = new TextInserter(_popup.Handle);
             _popupKeys = new PopupKeys();
             _popupKeys.ModePressed += OnModeKeyPressed;

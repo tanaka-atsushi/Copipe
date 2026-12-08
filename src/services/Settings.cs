@@ -45,6 +45,12 @@ namespace Copipe.Services
         private const string ModeKeyName = "ModeKey";
         private const string LanguageName = "Language";
         private const string HistoryCountName = "HistoryCount";
+        private const string PopupWidthName = "PopupWidth";
+        private const string PopupHeightName = "PopupHeight";
+
+        /// <summary>小窓の大きさとして読む値の範囲 (96 DPI)。外れた値は 0 (行数に合わせる) にする。</summary>
+        private const int MinPopupSide = 100;
+        private const int MaxPopupSide = 10000;
 
         public Settings()
         {
@@ -60,6 +66,10 @@ namespace Copipe.Services
         public int HistoryCount { get; set; }
 
         public Keys Hotkey { get; set; }
+
+        /// <summary>端をつかんで変えた小窓の幅・高さ (96 DPI)。0 なら行数に合わせる (変えていない)。</summary>
+        public int PopupWidth { get; set; }
+        public int PopupHeight { get; set; }
 
         /// <summary>ホットキーで小窓を出す方法 (押している間だけ / 押したら出したまま)。</summary>
         public HotkeyStyle HotkeyStyle { get; set; }
@@ -167,6 +177,14 @@ namespace Copipe.Services
                             settings.HistoryCount = count;
                         }
                     }
+                    else if (string.Equals(name, PopupWidthName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings.PopupWidth = ParseSide(value);
+                    }
+                    else if (string.Equals(name, PopupHeightName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings.PopupHeight = ParseSide(value);
+                    }
                     else if (string.Equals(name, InsertClickName, StringComparison.OrdinalIgnoreCase))
                     {
                         // 名前だけを受け付ける (Enum.Parse だと "1" のような数字まで読めてしまう)
@@ -185,6 +203,12 @@ namespace Copipe.Services
                 {
                     settings.HotkeyStyle = HotkeyStyle.Toggle;
                 }
+                // 幅と高さは組で使う。片方だけなら変えていないことにする
+                if (settings.PopupWidth == 0 || settings.PopupHeight == 0)
+                {
+                    settings.PopupWidth = 0;
+                    settings.PopupHeight = 0;
+                }
             }
             catch (Exception)
             {
@@ -192,6 +216,13 @@ namespace Copipe.Services
                 return new Settings();
             }
             return settings;
+        }
+
+        private static int ParseSide(string value)
+        {
+            int side;
+            return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out side) &&
+                   side >= MinPopupSide && side <= MaxPopupSide ? side : 0;
         }
 
         /// <summary>保存する。フォルダーが無ければ作る。失敗したら例外を投げる (呼び出し側で知らせる)。</summary>
@@ -230,6 +261,12 @@ namespace Copipe.Services
                                  ClipboardHistory.MinItems + "-" + ClipboardHistory.MaxItems));
             sb.AppendLine(string.Format(
                 CultureInfo.InvariantCulture, "{0}={1}", HistoryCountName, HistoryCount));
+            sb.AppendLine(Lang.T("# PopupWidth / PopupHeight: 小窓の端をつかんで変えた大きさ (拡大率 100% のときのピクセル)。0 なら行数に合わせる",
+                                 "# PopupWidth / PopupHeight: popup size set by dragging its edges (pixels at 100% scaling). 0 = fit to the rows"));
+            sb.AppendLine(string.Format(
+                CultureInfo.InvariantCulture, "{0}={1}", PopupWidthName, PopupWidth));
+            sb.AppendLine(string.Format(
+                CultureInfo.InvariantCulture, "{0}={1}", PopupHeightName, PopupHeight));
 
             // 日本語のコメントが化けないよう BOM 付きの UTF-8 で書く
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));

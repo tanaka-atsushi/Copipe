@@ -497,9 +497,14 @@ namespace Copipe.UI
         {
             get
             {
-                int visible = Math.Max(1, Math.Min(_list.Items.Count, MaxVisibleItems));
-                return ScaleByDpi(BaseHeaderHeight) + visible * _list.ItemHeight;
+                return HeightForRows(Math.Max(1, Math.Min(_list.Items.Count, MaxVisibleItems)));
             }
+        }
+
+        /// <summary>見出しと rows 行を出すのに要る高さ。</summary>
+        public int HeightForRows(int rows)
+        {
+            return ScaleByDpi(BaseHeaderHeight) + rows * _list.ItemHeight;
         }
 
         /// <summary>小窓を隠すとき。ドラッグをやめ、点滅を止める。</summary>

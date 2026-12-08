@@ -891,6 +891,21 @@ try {
             Check "保持数: 使えない値 '$bad' は既定 (10) に戻す" ($S::Load($path).HistoryCount -eq 10) "got=$($S::Load($path).HistoryCount)"
         }
 
+        # 小窓の大きさ (PopupWidth / PopupHeight)。0 は行数に合わせる。範囲外・読めない・片方だけなら 0
+        $none = $S::Load((Join-Path $settingsDir 'none.ini'))
+        Check '小窓の大きさ: ファイルが無ければ 0 (行数に合わせる)' ($none.PopupWidth -eq 0 -and $none.PopupHeight -eq 0)
+        Set-Content -LiteralPath $path -Value "PopupWidth=900`r`nPopupHeight=400" -Encoding UTF8
+        $sized = $S::Load($path)
+        Check '小窓の大きさ: 幅と高さの行を読める' ($sized.PopupWidth -eq 900 -and $sized.PopupHeight -eq 400) "got=$($sized.PopupWidth)x$($sized.PopupHeight)"
+        $sized.Save($path)
+        $text = Get-Content -LiteralPath $path -Raw
+        Check '小窓の大きさ: 保存し直しても行が残る' ($text -match 'PopupWidth\s*=\s*900' -and $text -match 'PopupHeight\s*=\s*400')
+        foreach ($bad in "PopupWidth=900`r`nPopupHeight=99", "PopupWidth=10001`r`nPopupHeight=400", "PopupWidth=abc`r`nPopupHeight=400", "PopupWidth=900") {
+            Set-Content -LiteralPath $path -Value $bad -Encoding UTF8
+            $b = $S::Load($path)
+            Check "小窓の大きさ: '$($bad -replace "`r`n", ' ')' は 0 に戻す" ($b.PopupWidth -eq 0 -and $b.PopupHeight -eq 0) "got=$($b.PopupWidth)x$($b.PopupHeight)"
+        }
+
         # 貼り付けの操作 (ダブルクリック / シングルクリック)
         $IC = [Copipe.Services.InsertClick]
         Check '貼り付けの操作: 既定はダブルクリック' ($S::Load((Join-Path $settingsDir 'none.ini')).InsertClick -eq $IC::Double)
