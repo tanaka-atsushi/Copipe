@@ -7,6 +7,7 @@ namespace Copipe.Services
 {
     /// <summary>
     /// 小窓を出すホットキー。押したことを RegisterHotKey の WM_HOTKEY で受け取る。
+    /// 離したことは、押されている間だけ GetAsyncKeyState を短い間隔で調べて知らせる (押している間だけ出す設定のため)。
     /// ただし CapsLock だけは、RegisterHotKey で受け取っても CapsLock が切り替わってしまうので、
     /// そのキーだけを低レベルのキーボードフック (KeyboardHook) で受け取って握りつぶす。
     /// UI スレッドで作り、UI スレッドで使うこと (イベントも UI スレッドで発生する)。
@@ -15,8 +16,14 @@ namespace Copipe.Services
     {
         private const int HotkeyId = 1;
 
+        /// <summary>離したことに気づくまでの最大の遅れ。人が遅れを感じない程度に短く、負荷にならない程度に長く。</summary>
+        private const int ReleasePollIntervalMs = 30;
+
+        private readonly Timer _releaseTimer;
+        private Keys _keys;
         private bool _registered;
-        // CapsLock のときだけ。押したことはフックから届くので、WM_HOTKEY は使わない
+        private bool _held;
+        // CapsLock のときだけ。押す・離すはフックから届くので、WM_HOTKEY と離したことの見回りは使わない
         private KeyboardHook _keyHook;
 
         public Hotkey()
@@ -25,10 +32,17 @@ namespace Copipe.Services
             CreateParams cp = new CreateParams();
             cp.Parent = NativeMethods.HWND_MESSAGE;
             CreateHandle(cp);
+
+            _releaseTimer = new Timer();
+            _releaseTimer.Interval = ReleasePollIntervalMs;
+            _releaseTimer.Tick += OnReleaseTimerTick;
         }
 
         /// <summary>キーが押されたとき。押し続けても 1 回だけ発生する。</summary>
         public event EventHandler Pressed;
+
+        /// <summary>Pressed の後、キーが離されたとき。</summary>
+        public event EventHandler Released;
 
         /// <summary>
         /// 指定したキーで登録し直す。他のアプリ (または起動済みの Copipe) が同じキーを
@@ -49,6 +63,7 @@ namespace Copipe.Services
             if ((keys & Keys.Shift) == Keys.Shift) { modifiers |= NativeMethods.MOD_SHIFT; }
             if ((keys & Keys.Alt) == Keys.Alt) { modifiers |= NativeMethods.MOD_ALT; }
 
+            _keys = keys;
             if (HotkeyText.UsesKeyboardHook(keys))
             {
                 _keyHook = KeyboardHook.Start(Handle, HotkeyText.HookVirtualKeys(keys));
@@ -77,9 +92,15 @@ namespace Copipe.Services
             return _registered;
         }
 
-        /// <summary>登録を解除する。</summary>
+        /// <summary>登録を解除する。押している途中なら Released を発生させてから解除する。</summary>
         public void Unregister()
         {
+            if (_held)
+            {
+                _releaseTimer.Stop();
+                _held = false;
+                RaiseReleased();
+            }
             if (_keyHook != null)
             {
                 _keyHook.Dispose();
@@ -112,6 +133,15 @@ namespace Copipe.Services
                 }
                 return;
             }
+            if (m.Msg == KeyboardHook.ReleasedMessage)
+            {
+                if (_keyHook != null && _held)
+                {
+                    _held = false;
+                    RaiseReleased();
+                }
+                return;
+            }
             base.WndProc(ref m);
         }
 
@@ -127,6 +157,20 @@ namespace Copipe.Services
 
         private void OnHotkey()
         {
+            // MOD_NOREPEAT なので押しっぱなしで重ねて届くことは無いが、
+            // 離したことに気づく前に押し直された場合に Pressed を二重に出さない
+            if (_held)
+            {
+                return;
+            }
+
+            _held = true;
+            if (_keyHook == null)
+            {
+                // フックで受け取るキーは握りつぶすので GetAsyncKeyState に反映されない。離したこともフックから届く
+                _releaseTimer.Start();
+            }
+
             // Shift+英数 (CapsLock として届く) で押したとき、Shift を押したままにしない
             TextInserter.ReleaseShift();
 
@@ -137,8 +181,32 @@ namespace Copipe.Services
             }
         }
 
+        private void OnReleaseTimerTick(object sender, EventArgs e)
+        {
+            if ((NativeMethods.GetAsyncKeyState((int)(_keys & Keys.KeyCode)) & 0x8000) != 0)
+            {
+                return;
+            }
+
+            _releaseTimer.Stop();
+            _held = false;
+            RaiseReleased();
+        }
+
+        private void RaiseReleased()
+        {
+            EventHandler handler = Released;
+            if (handler != null)
+            {
+                handler(this, EventArgs.Empty);
+            }
+        }
+
         public void Dispose()
         {
+            _releaseTimer.Dispose();
+            // 終わるときは Released を出さない
+            _held = false;
             Unregister();
             DestroyHandle();
         }

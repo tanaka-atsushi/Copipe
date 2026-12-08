@@ -13,7 +13,7 @@ namespace Copipe
 {
     /// <summary>
     /// 常駐部分。コピーされた文字を履歴に貯め、ホットキーで小窓に一覧で出す
-    /// (項目を使う・Esc・もう一度ホットキーを押すと消える)。
+    /// (押している間だけ、または押したら出したまま。設定で選ぶ)。
     /// 設定 (ホットキーと保持数) はトレイメニューから変更でき、設定ファイルに保存する。
     /// </summary>
     internal sealed class CopipeApp : ApplicationContext
@@ -124,6 +124,7 @@ namespace Copipe
 
             _hotkey = new Hotkey();
             _hotkey.Pressed += OnHotkeyPressed;
+            _hotkey.Released += OnHotkeyReleased;
 
             _monitor = new ClipboardMonitor();
             _monitor.Changed += OnClipboardChanged;
@@ -252,16 +253,34 @@ namespace Copipe
 
         private void OnHotkeyPressed(object sender, EventArgs e)
         {
-            // 出している間にもう一度押すと消す
             if (_popupOpen)
             {
-                ClosePopup();
+                // 押したら出したままにする設定では、出している間にもう一度押すと消す
+                if (IsToggle)
+                {
+                    ClosePopup();
+                }
                 return;
             }
             ShowPopup();
         }
 
-        /// <summary>小窓を出す。項目を使う・Esc・もう一度ホットキーを押すと消える。</summary>
+        private void OnHotkeyReleased(object sender, EventArgs e)
+        {
+            // 押している間だけ出す設定で、小窓を出しているときだけ消す (ダイアログを出している間に押して離したときなどは何もしない)
+            if (_popupOpen && !IsToggle)
+            {
+                ClosePopup();
+            }
+        }
+
+        /// <summary>押したら出したままにする設定か (項目を使う・Esc・もう一度ホットキーを押すと消す)。</summary>
+        private bool IsToggle
+        {
+            get { return _settings.HotkeyStyle == HotkeyStyle.Toggle; }
+        }
+
+        /// <summary>小窓を出す。押している間だけ出す設定では離すと、押したら出したままの設定では項目を使う・Esc・もう一度押すと消える。</summary>
         private void ShowPopup()
         {
             if (_dialogOpen)
@@ -300,15 +319,18 @@ namespace Copipe
         /// </summary>
         private void EnablePopupKeys()
         {
-            // 小窓 (検索窓) が前面の間だけ受け取る (OnPopupActivated)。
+            // 押している間だけ出す設定では、小窓は前面にならないので、小窓を出す前に受け取り始める
+            // (表示の直後に押したキーが入力中のアプリに漏れないように。E2E で見つけた)。
+            // 押したら出したままの設定では、小窓 (検索窓) が前面の間だけ受け取る (OnPopupActivated)。
             // 別のアプリをクリックしたら、そのアプリで矢印キーなどが使えるように
-            if (Form.ActiveForm == _popup)
+            if (!IsToggle || Form.ActiveForm == _popup)
             {
                 _popupKeys.Enable(PopupModeKey);
             }
 
-            // 小窓の上に検索窓を出し、名前で定型文を探せるようにする。小窓を前面にして打つ
-            _popup.SearchEnabled = true;
+            // 押したら出したままの設定では、小窓の上に検索窓を出し、名前で定型文を探せるようにする。小窓を前面にして打つ。
+            // 押している間だけ出す設定では検索窓を出さない (前面にしないので打てない。入力中のアプリに貼り付けるため)
+            _popup.SearchEnabled = IsToggle;
         }
 
         /// <summary>モードキーとして登録するキー。ホットキーと同じキーだと押したことが区別できないので、登録しない (None)。</summary>
@@ -326,10 +348,14 @@ namespace Copipe
             }
         }
 
-        /// <summary>別のアプリが前面になったら、キーをそのアプリに返す。</summary>
+        /// <summary>押したら出したままの設定で、別のアプリが前面になったら、キーをそのアプリに返す。</summary>
         private void OnPopupDeactivated(object sender, EventArgs e)
         {
-            _popupKeys.Disable();
+            // 押している間だけ出す設定では、離すまで受け取る (右クリックのメニューを閉じたときにも届くため)
+            if (IsToggle)
+            {
+                _popupKeys.Disable();
+            }
         }
 
         /// <summary>
@@ -486,12 +512,13 @@ namespace Copipe
         }
 
         /// <summary>
-        /// 項目を使ったので小窓を消す。
+        /// 押したら出したままにする設定なら、項目を使ったので小窓を消す
+        /// (押している間だけ出す設定では、離すまで出したまま。続けて別の項目も入力できる)。
         /// launched (ファイル・フォルダー・URL を開いた) なら、元のアプリを前面に戻さない (開いたものが後ろに隠れないように)。
         /// </summary>
         private void CloseAfterUse(bool launched)
         {
-            if (_popupOpen)
+            if (_popupOpen && IsToggle)
             {
                 ClosePopup(!launched);
             }
@@ -760,7 +787,8 @@ namespace Copipe
                 ShowPhraseLevel();
                 return;
             }
-            if (_popupOpen)
+            // 押している間だけ出す設定では、離すまで消さない
+            if (_popupOpen && IsToggle)
             {
                 ClosePopup();
             }
@@ -1658,8 +1686,9 @@ namespace Copipe
                 return;
             }
             _dialogOpen = true;
-            // 小窓を出していたら、閉じた後に出し直す
-            bool reopen = _popupOpen;
+            // 押したら出したままの設定で小窓を出していたら、閉じた後に出し直す
+            // (押している間だけ出す設定では、ダイアログを出している間にキーを離しているので出し直さない)
+            bool reopen = _popupOpen && IsToggle;
             try
             {
                 _popupKeys.Disable();
@@ -1730,7 +1759,7 @@ namespace Copipe
         /// </summary>
         private void RestoreAfterMenu()
         {
-            if (_popup.Visible)
+            if (_popup.Visible && _popup.SearchEnabled)
             {
                 _popup.FocusSearch();
                 return;
@@ -1808,12 +1837,13 @@ namespace Copipe
                 while (!finished)
                 {
                     Keys chosenHotkey;
+                    HotkeyStyle chosenStyle;
                     Keys chosenModeKey;
                     InsertClick chosenClick;
                     UiLanguage chosenLanguage;
                     int chosenHistoryCount;
                     using (SettingsDialog dialog = new SettingsDialog(
-                        _settings.Hotkey, _settings.ModeKey, _settings.InsertClick,
+                        _settings.Hotkey, _settings.HotkeyStyle, _settings.ModeKey, _settings.InsertClick,
                         _settings.Language))
                     {
                         // 設定画面の「まとめて編集...」。設定画面を持ち主にして、その上に出す
@@ -1825,6 +1855,7 @@ namespace Copipe
                             return;
                         }
                         chosenHotkey = dialog.SelectedHotkey;
+                        chosenStyle = dialog.SelectedHotkeyStyle;
                         chosenModeKey = dialog.SelectedModeKey;
                         chosenClick = dialog.SelectedInsertClick;
                         chosenLanguage = dialog.SelectedLanguage;
@@ -1837,7 +1868,7 @@ namespace Copipe
                         {
                             RestoreHotkey();
                         }
-                        ApplySettings(chosenHotkey, chosenModeKey, chosenClick, chosenLanguage, chosenHistoryCount);
+                        ApplySettings(chosenHotkey, chosenStyle, chosenModeKey, chosenClick, chosenLanguage, chosenHistoryCount);
                         finished = true;
                     }
                     else
@@ -1857,10 +1888,10 @@ namespace Copipe
             }
         }
 
-        private void ApplySettings(Keys hotkey, Keys modeKey, InsertClick insertClick,
+        private void ApplySettings(Keys hotkey, HotkeyStyle style, Keys modeKey, InsertClick insertClick,
                                    UiLanguage language, int historyCount)
         {
-            bool changed = (hotkey != _settings.Hotkey) || (modeKey != _settings.ModeKey) ||
+            bool changed = (hotkey != _settings.Hotkey) || (style != _settings.HotkeyStyle) || (modeKey != _settings.ModeKey) ||
                            (insertClick != _settings.InsertClick) || (language != _settings.Language) ||
                            (historyCount != _settings.HistoryCount);
             if (!changed)
@@ -1869,6 +1900,7 @@ namespace Copipe
             }
 
             _settings.Hotkey = hotkey;
+            _settings.HotkeyStyle = style;
             _settings.ModeKey = modeKey;
             _settings.InsertClick = insertClick;
             _settings.Language = language;

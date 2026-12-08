@@ -629,16 +629,6 @@ Section '検証 2: 一覧に出す 1 行の文字列 (PreviewText)' {
     Check '番号: 10 件目は 0' ($IN::Label(9) -ceq '0')
     Check '番号: 11 件目以降は番号なし' ($null -eq $IN::Label(10) -and $null -eq $IN::Label(49))
     Check '番号: 範囲外 (-1) は番号なし' ($null -eq $IN::Label(-1))
-    Check 'ピン止めの文字: 1 件目は a、26 件目は z' ($IN::PinLabel(0) -ceq 'a' -and $IN::PinLabel(25) -ceq 'z')
-    Check 'ピン止めの文字: 27 件目以降と範囲外は無し' ($null -eq $IN::PinLabel(26) -and $null -eq $IN::PinLabel(-1))
-    Check '数字キー: 上段の 1 は 1 件目' ($IN::IndexFromKey($K::D1) -eq 0)
-    Check '数字キー: 上段の 9 は 9 件目' ($IN::IndexFromKey($K::D9) -eq 8)
-    Check '数字キー: 上段の 0 は 10 件目' ($IN::IndexFromKey($K::D0) -eq 9)
-    Check '数字キー: テンキーの 1 は 1 件目' ($IN::IndexFromKey($K::NumPad1) -eq 0)
-    Check '数字キー: テンキーの 0 は 10 件目' ($IN::IndexFromKey($K::NumPad0) -eq 9)
-    Check '数字キー: 修飾キーのビットは無視する' ($IN::IndexFromKey(($K::Control -bor $K::D2)) -eq 1)
-    Check '数字キー: 数字以外は -1' ($IN::IndexFromKey($K::A) -eq -1 -and $IN::IndexFromKey($K::F1) -eq -1 -and $IN::IndexFromKey($K::Pause) -eq -1)
-    Check '数字キー: 受け取るキーは上段とテンキーの 20 個' ($IN::AllKeys.Count -eq 20)
 }
 
 # ------------------------------------------------------------------------------
@@ -843,12 +833,6 @@ try {
             Check "妥当性: 修飾キー付きの $withModifier は使えない" (-not $HT::IsValid($withModifier))
         }
         Check '妥当性: 無変換は使える' $HT::IsValid($K::IMENonconvert)
-        # 数字キーは、小窓の一覧から選ぶために使うのでホットキーにはできない
-        foreach ($digit in $K::D1, $K::D0, $K::NumPad5, ($K::Control -bor $K::D1)) {
-            Check "妥当性: 数字キー $digit は使えない" (-not $HT::IsValid($digit))
-            Check "数字キーだと分かる: $digit" $HT::IsDigitKey($digit)
-        }
-        Check '数字キーだと分かる: F1 は数字キーではない' (-not $HT::IsDigitKey($K::F1))
         # 上下の矢印キー・Enter は一覧の操作に使わないので、ホットキーの妥当性には関わらない (Enter は設定画面が弾く)
         Check '妥当性: Up は使える' $HT::IsValid($K::Up)
         foreach ($invalid in $K::None, $K::ControlKey, $K::ShiftKey, $K::Menu, $K::LWin, ($K::Control -bor $K::ControlKey)) {
@@ -895,13 +879,17 @@ try {
         [IO.File]::WriteAllBytes($path, [byte[]](0, 1, 2, 3, 255))
         Check '読み込み: 壊れたファイルでも例外にせず既定に戻す' ($S::Load($path).Hotkey -eq $S::DefaultHotkey)
 
-        # 履歴の保持数は 10 件に固定 (設定には無い)。前の版の HistoryCount の行は読み捨て、保存し直すと消える
-        Check '保持数: 設定に HistoryCount は無い' ($null -eq [Copipe.Services.Settings].GetProperty('HistoryCount'))
+        # 履歴の件数 (HistoryCount) は設定で 1〜100。範囲外・読めない値は既定 (10) に戻す
+        Check '保持数: ファイルが無ければ既定の 10 件' ($S::Load((Join-Path $settingsDir 'none.ini')).HistoryCount -eq 10)
         Set-Content -LiteralPath $path -Value "Hotkey=F2`r`nHistoryCount=50" -Encoding UTF8
         $old = $S::Load($path)
-        Check '保持数: 前の版の HistoryCount の行があっても読める' ($old.Hotkey -eq $K::F2)
+        Check '保持数: HistoryCount の行を読める' ($old.Hotkey -eq $K::F2 -and $old.HistoryCount -eq 50) "got=$($old.HistoryCount)"
         $old.Save($path)
-        Check '保持数: 保存し直すと HistoryCount の行は消える' ((Get-Content -LiteralPath $path -Raw) -notmatch 'HistoryCount')
+        Check '保持数: 保存し直しても HistoryCount の行が残る' ((Get-Content -LiteralPath $path -Raw) -match 'HistoryCount\s*=\s*50')
+        foreach ($bad in '0', '101', 'abc') {
+            Set-Content -LiteralPath $path -Value "HistoryCount=$bad" -Encoding UTF8
+            Check "保持数: 使えない値 '$bad' は既定 (10) に戻す" ($S::Load($path).HistoryCount -eq 10) "got=$($S::Load($path).HistoryCount)"
+        }
 
         # 貼り付けの操作 (ダブルクリック / シングルクリック)
         $IC = [Copipe.Services.InsertClick]
@@ -949,14 +937,17 @@ try {
         Check 'モードキー: 保存した内容に ModeKey の行がある' ((Get-Content -LiteralPath $path -Raw) -match 'ModeKey\s*=\s*F2')
         Set-Content -LiteralPath $path -Value "ModeKey=IMENonconvert" -Encoding UTF8
         Check 'モードキー: 無変換も読める' ($S::Load($path).ModeKey -eq $K::IMENonconvert)
-        # 修飾キー付き・数字キー・修飾キーだけ・読めない値は使えない
-        foreach ($bad in 'Ctrl+Tab', 'D1', 'NumPad3', 'ShiftKey', 'VK243', 'abc', '') {
+        # 修飾キー付き・修飾キーだけ・読めない値は使えない
+        foreach ($bad in 'Ctrl+Tab', 'ShiftKey', 'VK243', 'abc', '') {
             Set-Content -LiteralPath $path -Value "ModeKey=$bad" -Encoding UTF8
             Check "モードキー: 使えない値 '$bad' は既定 (Tab) に戻す" ($S::Load($path).ModeKey -eq $K::Tab) "got=$($S::Load($path).ModeKey)"
         }
         Check 'モードキーの妥当性: Tab・F2・Space は使える' ($HT::IsValidModeKey($K::Tab) -and $HT::IsValidModeKey($K::F2) -and $HT::IsValidModeKey($K::Space))
         Check 'モードキーの妥当性: 修飾キー付き (Ctrl+Tab) は使えない' (-not $HT::IsValidModeKey($K::Control -bor $K::Tab))
-        Check 'モードキーの妥当性: 数字キー・修飾キーだけ・半角/全角は使えない' (-not $HT::IsValidModeKey($K::D1) -and -not $HT::IsValidModeKey($K::ShiftKey) -and -not $HT::IsValidModeKey([System.Windows.Forms.Keys]0xF4))
+        Set-Content -LiteralPath $path -Value "ModeKey=NumPad3" -Encoding UTF8
+        Check 'モードキー: 数字キー (NumPad3) も読める' ($S::Load($path).ModeKey -eq $K::NumPad3) "got=$($S::Load($path).ModeKey)"
+        Check 'モードキーの妥当性: 数字キーは使える' ($HT::IsValidModeKey($K::D1) -and $HT::IsValidModeKey($K::NumPad5))
+        Check 'モードキーの妥当性: 修飾キーだけ・半角/全角は使えない' (-not $HT::IsValidModeKey($K::ShiftKey) -and -not $HT::IsValidModeKey([System.Windows.Forms.Keys]0xF4))
         Check 'モードキーとホットキーの重なり: F1 と F1 は重なる' $HT::ConflictsWithHotkey($K::F1, $K::F1)
         Check 'モードキーとホットキーの重なり: Space と Space は重なる' $HT::ConflictsWithHotkey($K::Space, $K::Space)
         Check 'モードキーとホットキーの重なり: F1 と Tab は重ならない' (-not $HT::ConflictsWithHotkey($K::F1, $K::Tab))
@@ -984,6 +975,9 @@ try {
         # 前の版の小窓の中身の設定 (PopupLayout=) は読み飛ばし、ほかの値は読める
         Set-Content -LiteralPath $path -Value "PopupLayout=Switch`r`nHotkeyStyle=Toggle" -Encoding UTF8
         Check '前の版の設定: PopupLayout= の行は読み飛ばし、ほかの値は読める' ($S::Load($path).HotkeyStyle -eq $HS::Toggle) "style=$($S::Load($path).HotkeyStyle)"
+        # 押したら出したままだけの版 (1.1.12) が書いた設定ファイル (HotkeyStyle の行が無い) は、今までどおり押したら出したまま
+        Set-Content -LiteralPath $path -Value "Hotkey=Pause`r`nModeKey=Tab" -Encoding UTF8
+        Check '1.1.12 の設定: HotkeyStyle の行が無ければ押したら出したまま (Toggle)' ($S::Load($path).HotkeyStyle -eq $HS::Toggle) "style=$($S::Load($path).HotkeyStyle)"
 
         # ---- 前の版の設定 (ダブルタップ・ホットキーなし) を読んでも困らない ----
         Set-Content -LiteralPath $path -Value "Hotkey=Pause`r`nDoubleTap=Ctrl`r`nModeKey=F2" -Encoding UTF8
@@ -1049,14 +1043,15 @@ try {
                 Check "設定画面: 修飾キーだけ ($($only -band $K::KeyCode)) を押しても何も変わらない" ($s.Box -ceq 'F9' -and $s.Hotkey -eq $K::F9 -and $s.Ok -and -not $s.Red) "box=$($s.Box) ok=$($s.Ok) note=$($s.Note)"
             }
             Send-DialogKey $d '_hotkeyBox' ($K::Control -bor $K::D1); $s = Get-DialogState $d
-            Check '設定画面: 数字キー (Ctrl+1) は理由を赤字で出し、OK を押せない' ($s.Box -ceq '1' -and $s.Red -and -not $s.Ok -and $s.Note -like '*数字キー*ホットキーにはできません*') "box=$($s.Box) ok=$($s.Ok) note=$($s.Note)"
-            Send-DialogKeyUp $d $K::D1; $s = Get-DialogState $d
-            Check '設定画面: 使えないキーを離すと、選ばれていたキー (F9) の表示に戻り、OK を押せる' ($s.Box -ceq 'F9' -and $s.Ok -and $s.Hotkey -eq $K::F9) "box=$($s.Box) ok=$($s.Ok)"
+            Check '設定画面: 数字キー (Ctrl+1) を押すと 1 になり、OK を押せる' ($s.Box -ceq '1' -and $s.Hotkey -eq $K::D1 -and $s.Ok -and -not $s.Red) "box=$($s.Box) ok=$($s.Ok) note=$($s.Note)"
+            Send-DialogKeyUp $d $K::D1
             Send-DialogKey $d '_hotkeyBox' ([System.Windows.Forms.Keys]0xF0); $s = Get-DialogState $d
             Check '設定画面: 英数 は離したことを判定できない理由を赤字で出す' ($s.Red -and -not $s.Ok -and $s.Note -like '*離したことを判定できない*') "note=$($s.Note)"
             $note = Get-DialogField $d '_note'
             $need = [System.Windows.Forms.TextRenderer]::MeasureText($note.Text, $note.Font, (New-Object System.Drawing.Size $note.Width, 0), [System.Windows.Forms.TextFormatFlags]'WordBreak').Height
             Check '設定画面: 赤字の説明が欄に収まる (切れない)' ($need -le $note.Height) "need=$need height=$($note.Height)"
+            Send-DialogKeyUp $d ([System.Windows.Forms.Keys]0xF0); $s = Get-DialogState $d
+            Check '設定画面: 使えないキーを離すと、選ばれていたキー (1) の表示に戻り、OK を押せる' ($s.Box -ceq '1' -and $s.Ok -and $s.Hotkey -eq $K::D1) "box=$($s.Box) ok=$($s.Ok)"
             Send-DialogKeyUp $d ([System.Windows.Forms.Keys]0xF0)
             # 半角/全角 も、英数と同じで離したことを判定できないので使えない
             Send-DialogKey $d '_hotkeyBox' ([System.Windows.Forms.Keys]0xF3); $s = Get-DialogState $d
@@ -1120,11 +1115,11 @@ try {
             Send-DialogKey $d '_modeKeyBox' ($K::Control -bor $K::ControlKey); $s = Get-DialogState $d
             Check '設定画面: モードキーで Ctrl だけを押しても何も変わらない' ($s.Mode -ceq 'F3' -and $s.Ok) "mode=$($s.Mode)"
             Send-DialogKey $d '_modeKeyBox' $K::NumPad5; $s = Get-DialogState $d
-            Check '設定画面: モードキーでテンキーの 5 は「モードキーにはできません」と出す' ($s.Red -and -not $s.Ok -and $s.Note -like '*モードキーにはできません*') "note=$($s.Note)"
+            Check '設定画面: モードキーをテンキーの 5 にできる' ($s.ModeKey -eq $K::NumPad5 -and $s.Ok -and -not $s.Red) "mode=$($s.ModeKey) note=$($s.Note)"
             Send-DialogKeyUp $d $K::NumPad5
             # 半角/全角 はモードキーにもできない
             Send-DialogKey $d '_modeKeyBox' ([System.Windows.Forms.Keys]0xF4); $s = Get-DialogState $d
-            Check '設定画面: モードキーで 半角/全角 は離したことを判定できない理由を赤字で出す' ($s.Red -and -not $s.Ok -and $s.ModeKey -eq $K::F3 -and $s.Note -like '*離したことを判定できない*') "mode=$($s.ModeKey) note=$($s.Note)"
+            Check '設定画面: モードキーで 半角/全角 は離したことを判定できない理由を赤字で出す' ($s.Red -and -not $s.Ok -and $s.ModeKey -eq $K::NumPad5 -and $s.Note -like '*離したことを判定できない*') "mode=$($s.ModeKey) note=$($s.Note)"
             Send-DialogKeyUp $d ([System.Windows.Forms.Keys]0xF4)
             Send-DialogKey $d '_modeKeyBox' $K::Pause; $s = Get-DialogState $d
             Check '設定画面: モードキーをホットキーと同じキー (Pause) にすると OK を押せない' (-not $s.Ok -and $s.Note -like '*同じキーは使えません*') "note=$($s.Note)"
@@ -1158,9 +1153,9 @@ try {
         } finally { $d.Dispose() }
         $d = New-Dialog $K::Pause $K::Tab
         try {
-            Send-DialogKey $d '_hotkeyBox' $K::D5
+            Send-DialogKey $d '_hotkeyBox' ([System.Windows.Forms.Keys]0xF0)
             Send-DialogKey $d '_hotkeyBox' $K::Enter
-            Check '設定画面: 使えないキー (5) を表示している間は Enter で閉じない' ($d.Visible -and $d.DialogResult -eq 'None') "result=$($d.DialogResult)"
+            Check '設定画面: 使えないキー (英数) を表示している間は Enter で閉じない' ($d.Visible -and $d.DialogResult -eq 'None') "result=$($d.DialogResult)"
             Send-DialogKey $d '_hotkeyBox' $K::Escape
             Check '設定画面: Esc で取り消して閉じる' ($d.DialogResult -eq 'Cancel') "result=$($d.DialogResult)"
         } finally { $d.Dispose() }
@@ -1175,8 +1170,8 @@ try {
 
         Check '保存先の既定は %LOCALAPPDATA%\Copipe\history.json' ($H::DefaultPath -ceq (Join-Path $env:LOCALAPPDATA 'Copipe\history.json')) "got=$($H::DefaultPath)"
 
-        # 小窓で履歴に振れる番号 (1〜9、0) と同じ 10 件だけ残す (設定では変えられない)
-        Check '保持数: 10 件に固定 (番号 1〜9、0 と同じ数)' ($H::MaxItems -eq 10 -and $H::MaxItems -eq [Copipe.UI.ItemNumber]::Count)
+        # 残す件数は設定で 1〜100 件 (既定は 10 件)
+        Check '保持数: 1〜100 件、既定は 10 件' ($H::MinItems -eq 1 -and $H::MaxItems -eq 100 -and $H::DefaultItems -eq 10)
         $h = New-Object Copipe.Services.ClipboardHistory 10
         Check '最初は空' ($h.Items.Count -eq 0)
 
@@ -1518,8 +1513,6 @@ try {
         $F = [Reflection.BindingFlags]'Public,NonPublic,Static,Instance'
         $asm = [Copipe.UI.HotkeyText].Assembly
         $PD = $asm.GetType('Copipe.UI.PhraseDialog', $true)
-        $HK = $asm.GetType('Copipe.Services.SearchKeyHook', $true)
-        $ET = $asm.GetType('Copipe.UI.EnglishTyping', $true)
         function Get-PhraseField($d, [string]$Name) { return ,($PD.GetField($Name, $F).GetValue($d)) }
         function New-PhraseDialog([string]$Text, [string]$Path, [string]$Title = '') { return $PD.GetMethod('ForPhrase', $F).Invoke($null, [object[]]@('t', 'loc', $Title, $Text, $Path)) }
         $gray = [System.Drawing.SystemColors]::Control
@@ -1579,54 +1572,6 @@ try {
         $d = New-PhraseDialog 'abc' ''
         try { Check '登録画面: 本文だけなら本文を使う (開いた直後は ● を付けない)' (-not $d.PathChosen -and (Get-PhraseField $d '_ok').Enabled -and $d.PhraseText -ceq 'abc' -and (Test-Neutral $d)) } finally { $d.Dispose() }
 
-        # 名前の欄の英字の入力 (日本語入力や Meltype などがオンでも英字が入る)
-        $typedMsg = [int]$HK.GetField('TypedMessage', $F).GetValue($null)
-        $modeMsg = [int]$HK.GetField('ModeMessage', $F).GetValue($null)
-        function Get-EnglishHook($d) { return $ET.GetField('_hook', $F).GetValue((Get-PhraseField $d '_english')) }
-        function Send-ToEnglish($d, [int]$Msg, [int]$W, [int]$L) {
-            $e = Get-PhraseField $d '_english'
-            $m = [System.Windows.Forms.Message]::Create($e.Handle, $Msg, [IntPtr]$W, [IntPtr]$L)
-            $a = New-Object 'object[]' 1; $a[0] = $m
-            [void]$ET.GetMethod('WndProc', $F).Invoke($e, $a)
-        }
-        foreach ($kind in 'phrase', 'group') {
-            if ($kind -eq 'phrase') {
-                $d = New-PhraseDialog 'text' '' 'ab'
-                $nameBox = Get-PhraseField $d '_titleBox'
-                $other = Get-PhraseField $d '_textBox'
-            } else {
-                $d = $PD.GetMethod('ForGroup', $F).Invoke($null, [object[]]@('t', 'loc', 'ab'))
-                $nameBox = Get-PhraseField $d '_nameBox'
-                $other = $null
-            }
-            try {
-                # 画面の外に出す (Shoot-Dialogs と同じ)
-                $d.StartPosition = 'Manual'
-                $d.Location = New-Object System.Drawing.Point -4000, 100
-                $d.Show()
-                [System.Windows.Forms.Application]::DoEvents()
-                $hook = Get-EnglishHook $d
-                Check "名前の欄 (${kind}): 開くとキーボードフックが付く" ($null -ne $hook)
-                [void]$nameBox.Focus(); $nameBox.SelectionStart = $nameBox.TextLength
-                Send-ToEnglish $d $typedMsg 0x43 0; Send-ToEnglish $d $typedMsg 0x20 0; Send-ToEnglish $d $typedMsg 0x44 1
-                Check "名前の欄 (${kind}): フックが受け取った英字・空白が入る (Shift なら大文字)" ($nameBox.Text -ceq 'abc D') "got=[$($nameBox.Text)]"
-                if ($other) {
-                    [void]$other.Focus()
-                    Send-ToEnglish $d $typedMsg 0x45 0
-                    Check "名前の欄 (${kind}): 本文の欄に入力カーソルがあるときは名前に入れない" ($nameBox.Text -ceq 'abc D' -and $other.Text -ceq 'text')
-                }
-                $english = Get-PhraseField $d '_english'
-                Check "名前の欄 (${kind}): 最初は英字 (印は A、日本語入力は止める)" (-not $english.Japanese -and $english.Indicator.Text -ceq 'A' -and $nameBox.ImeMode -eq 'Disable' -and -not $hook.PassThrough)
-                Send-ToEnglish $d $modeMsg 0 1
-                Check "名前の欄 (${kind}): 半角/全角 で日本語に (印は あ、日本語入力をオン)" ($english.Japanese -and $english.Indicator.Text -ceq 'あ' -and $nameBox.ImeMode -eq 'Hiragana')
-                $english.Japanese = $false
-                Check "名前の欄 (${kind}): 印のクリックで英字に戻すと、フックも英字を受け取る" (-not $hook.PassThrough -and $english.Indicator.Text -ceq 'A')
-                $english.Japanese = $true
-                Check "名前の欄 (${kind}): 日本語にすると、フックは英字を日本語入力に通す" ($hook.PassThrough)
-                $d.Close()
-                Check "名前の欄 (${kind}): 閉じるとフックが外れる" ($null -eq (Get-EnglishHook $d))
-            } finally { $d.Dispose() }
-        }
     }
 
     # ==========================================================================
@@ -1648,24 +1593,9 @@ try {
             $search = $PF.GetField('_search', $F).GetValue($p)
             $script:searchChanged = 0
             $PF.GetEvent('SearchChanged').AddEventHandler($p, [EventHandler] { $script:searchChanged++ })
-            foreach ($c in 'h', 'e', ' ', 'L') { $p.TypeSearch([char]$c) }
-            Check '検索窓: 英字と空白が入り、入れるたびに探し直す' ($search.Text -ceq 'he L' -and $script:searchChanged -eq 4) "text=[$($search.Text)] changed=$($script:searchChanged)"
-            $p.TypeSearch([char]'あ'); $p.TypeSearch([char]'1')
-            Check '検索窓: かな・数字はフックからは入れない' ($search.Text -ceq 'he L')
-            $search.SelectionStart = 0; $search.SelectionLength = 2
-            $p.TypeSearch([char]'x')
-            Check '検索窓: 選んでいる部分は置き換える' ($search.Text -ceq 'x L')
-            $english = $PF.GetField('_english', $F).GetValue($p)
-            $keyPress = $PF.GetMethod('OnSearchKeyPress', $F)
-            function Test-SearchKeyPress([char]$C) {
-                $e = [System.Windows.Forms.KeyPressEventArgs]::new($C)
-                $a = New-Object 'object[]' 2; $a[0] = $search; $a[1] = $e
-                [void]$keyPress.Invoke($p, $a)
-                return $e.Handled
-            }
-            Check '検索窓: 英字の間は、かなのキー入力を入れない' ((Test-SearchKeyPress ([char]'か')) -and -not (Test-SearchKeyPress ([char]'k')))
-            $english.Japanese = $true
-            Check '検索窓: 日本語 (あ) にすると、かなも入る' (-not (Test-SearchKeyPress ([char]'か')))
+            # 押している間だけ出す設定では検索窓を出さないので、打つのはいつも検索窓そのもの
+            $search.Text = 'he L'
+            Check '検索窓: 打つと探し直す' ($script:searchChanged -ge 1) "changed=$($script:searchChanged)"
             Check '検索窓: 変換中でなければ、Enter・Esc を変換の確定・取り消しに使わない' (-not $p.FinishImeComposition($true) -and -not $p.FinishImeComposition($false))
             $search.Text = 'あいさつ'
             Check '検索窓: 貼り付けた日本語も残る' ($search.Text -ceq 'あいさつ')
@@ -2697,25 +2627,40 @@ try {
                         $W::LeftClick()
                         [void](Wait-Pumping { $W::GetForegroundWindow() -eq $target.Handle } 2000)
                         Reset-Target
-                        if ($runHistory) {   # 履歴の E2E: 数字キー
+                        function Get-Selected {
+                            $list = Get-ActiveList $popup
+                            if ($list -eq [IntPtr]::Zero) { return -3 }
+                            return $W::ListSelectedIndex($list)
+                        }
+                        function Send-Key([byte]$Vk, [int]$Times = 1) {
+                            for ($i = 0; $i -lt $Times; $i++) { $W::KeyDown($Vk); $W::KeyUp($Vk) }
+                            [void](Wait-Pumping { $false } 150)
+                        }
+                        # 効いている側の欄で、↓ を押して Index 番目の行を選び、Enter で使う (数字キーで選ぶ機能は 1.1.10 で削除した)
+                        function Use-Row([int]$Index) {
+                            for ($i = 0; $i -lt 30 -and (Get-Selected) -ne $Index; $i++) { Send-Key 0x28 1 }
+                            Send-Key 0x0D 1
+                        }
+                        if ($runHistory) {   # 履歴の E2E: ↑↓・Enter で入力、数字キーは横取りしない
 
                         [void]$W::SetCursorPos($boxRect.Right + 300, $boxRect.Top + 40)
                         Invoke-HotkeyPress
                         [void](Wait-Until { $W::IsWindowVisible($popup) } 1000)
-                        # 上段の 2、テンキーの 3、上段の 0 を、間を空けずに続けて押す
-                        foreach ($vk in 0x32, 0x63, 0x30) {
-                            $W::KeyDown([byte]$vk)
-                            $W::KeyUp([byte]$vk)
-                        }
-                        $expected = '前:数字キー検証 10数字キー検証 09数字キー検証 02'
+                        # 3 件目と 10 件目を ↓ と Enter で続けて入力する
+                        Use-Row 2
+                        Use-Row 9
+                        $expected = '前:数字キー検証 09数字キー検証 02'
                         $typedMs = Wait-Pumping { $box.Text -ceq $expected } 4000
-                        Check '数字キー: 2・テンキーの 3・0 を続けて押すと、2 件目・3 件目・10 件目が順に入力される' ($typedMs -ge 0) ("text=[" + $box.Text + "]")
-                        if ($typedMs -ge 0) { Info "数字キー 3 つを押してから全部入力されるまで: $typedMs ms" }
-                        Check '数字キー: 入力しても、キーを離すまで小窓は出たまま' ($W::IsWindowVisible($popup))
+                        Check 'Enter: ↓ で選んで Enter を続けて押すと、3 件目・10 件目が順に入力される' ($typedMs -ge 0) ("text=[" + $box.Text + "]")
+                        Check 'Enter: 入力しても、キーを離すまで小窓は出たまま' ($W::IsWindowVisible($popup))
+                        # 数字キーは横取りしない (小窓を出している間も入力先に入る)
+                        Send-Key 0x32 1
+                        $digitMs = Wait-Pumping { $box.Text -ceq ($expected + '2') } 2000
+                        Check '数字キー: 小窓を出している間も横取りせず、入力先に入る' ($digitMs -ge 0) ("text=[" + $box.Text + "]")
                         Invoke-HotkeyRelease
                         [void](Wait-Until { -not $W::IsWindowVisible($popup) } 1000)
                         [void](Wait-Pumping { $false } 300)
-                        Check '数字キー: 押した数字そのものは入力先に入らない' ($box.Text -ceq $expected) ("text=[" + $box.Text + "]")
+                        Check 'Enter: 押した ↓・Enter そのものは入力先に入らない' ($box.Text -ceq ($expected + '2')) ("text=[" + $box.Text + "]")
 
                         # 小窓を消した後は、数字キーを横取りしない (解除漏れが無い)
                         Reset-Target
@@ -2727,16 +2672,7 @@ try {
                         Check '数字キー: 小窓を消した後は、数字キー (上段・テンキー) が普通に入力できる' ($freeMs -ge 0) ("text=[" + $box.Text + "]")
 
                         }
-                        # ---- 矢印キーと Enter は横取りしない。入力した項目は点滅して選択が外れ、↑↓ はその行から動く ----
-                        function Get-Selected {
-                            $list = Get-ActiveList $popup
-                            if ($list -eq [IntPtr]::Zero) { return -3 }
-                            return $W::ListSelectedIndex($list)
-                        }
-                        function Send-Key([byte]$Vk, [int]$Times = 1) {
-                            for ($i = 0; $i -lt $Times; $i++) { $W::KeyDown($Vk); $W::KeyUp($Vk) }
-                            [void](Wait-Pumping { $false } 150)
-                        }
+                        # ---- 矢印キーと Enter で選んで入力する。入力した項目は点滅して選択が外れ、↑↓ はその行から動く ----
                         # 見えている Copipe の右クリックメニューを探す。
                         # UI オートメーションからは項目が見えないので、MSAA で読む (実測)
                         function Find-RowMenu {
@@ -2824,9 +2760,9 @@ try {
                         [void]$W::SetCursorPos($boxRect.Right + 300, $boxRect.Top + 40)
                         Invoke-HotkeyPress
                         [void](Wait-Until { $W::IsWindowVisible($popup) } 1000)
-                        Check '強調表示: 小窓を出した時点で、どの項目も選ばれていない' ((Get-Selected) -eq -1) "selected=$(Get-Selected)"
+                        Check '強調表示: 小窓を出した時点で、履歴の 1 件目が選ばれている' ((Get-Selected) -eq 0) "selected=$(Get-Selected)"
                         Send-Key 0x26 1   # ↑
-                        Check '矢印キー: 何も選んでいないときの ↑ は、最後の項目を選ぶ' ((Get-Selected) -eq 9) "selected=$(Get-Selected)"
+                        Check '矢印キー: 1 件目で ↑ を押すと、最後の項目を選ぶ' ((Get-Selected) -eq 9) "selected=$(Get-Selected)"
                         Check '矢印キー: ↑ は入力先に届かない (カーソルが動かない)' ($box.SelectionStart -eq $caretBefore) ("caret=" + $box.SelectionStart)
                         Send-Key 0x28 1   # ↓
                         Check '矢印キー: 最後の項目で ↓ を押すと、最初の項目に戻る' ((Get-Selected) -eq 0) "selected=$(Get-Selected)"
@@ -2835,12 +2771,9 @@ try {
                         Send-Key 0x0D 1   # Enter
                         $enterMs = Wait-Pumping { $box.Text -ceq "前:`r`n後:数字キー検証 10" } 3000
                         Check 'Enter: 選んでいる項目を入力する (入力先の改行にはならない)' ($enterMs -ge 0) ("text=[" + $box.Text + "]")
-                        Send-Key 0x33 1   # 3
-                        $numMs = Wait-Pumping { $box.Text -ceq "前:`r`n後:数字キー検証 10数字キー検証 09" } 3000
-                        Check '数字キー: 選んでいる項目があっても、数字キーの項目が入力される' ($numMs -ge 0) ("text=[" + $box.Text + "]")
-                        Check '強調表示: 数字キーで入力した後は、選んだ色のまま残らない (どの項目も選ばれていない)' ((Get-Selected) -eq -1) "selected=$(Get-Selected)"
+                        Check '強調表示: Enter で入力した後は、選んだ色のまま残らない (どの項目も選ばれていない)' ((Get-Selected) -eq -1) "selected=$(Get-Selected)"
                         Send-Key 0x28 1   # ↓
-                        Check '矢印キー: 入力した後の ↓ は、入力した項目 (3 件目) の次を選ぶ' ((Get-Selected) -eq 3) "selected=$(Get-Selected)"
+                        Check '矢印キー: 入力した後の ↓ は、入力した項目 (2 件目) の次を選ぶ' ((Get-Selected) -eq 2) "selected=$(Get-Selected)"
                         Invoke-HotkeyRelease
                         [void](Wait-Until { -not $W::IsWindowVisible($popup) } 1000)
 
@@ -2992,8 +2925,10 @@ try {
                         Check 'モード: 定型文が無いときは、空きの枠が 10 個出る' ($items.Count -eq 10 -and @($items | Where-Object { $_ -cne '' }).Count -eq 0) ("items=" + (Format-Items $items))
                         Check 'モード: 切り替えても小窓は出たまま' ($W::IsWindowVisible($popup))
                         Send-Key 0x31 1   # 1
-                        [void](Wait-Pumping { $false } 600)
-                        Check 'モード: 定型文モードで数字キーを押しても、何も入力しない' ($box.Text -ceq '前:') ("text=[" + $box.Text + "]")
+                        $digitMs = Wait-Pumping { $box.Text -ceq '前:1' } 2000
+                        Check 'モード: 定型文モードでも数字キーは横取りしない (入力先に入る)' ($digitMs -ge 0) ("text=[" + $box.Text + "]")
+                        $box.Text = '前:'
+                        $box.SelectionStart = $box.Text.Length
 
                         Send-Key 0x09 1   # Tab
                         $labels = Get-PopupLabels
@@ -3028,7 +2963,7 @@ try {
                         [void](Wait-Until { -not $W::IsWindowVisible($popup) } 1000)
                         Check 'モード: 押し続けて (キーリピート) も、小窓は閉じず定型文モードのまま' (-not $repeatHidden -and (Test-Title $labels '定型文') -and -not (Test-Title $labels 'クリップボード履歴')) "labels=[$labels] 閉じた=$repeatHidden"
 
-                        # マウスのホイール: 小窓の上で ↓ に回すと定型文モード、↑ に回すと履歴モード (端で止まる。回り込まない)
+                        # マウスのホイール: 一覧をスクロールするだけ。履歴と定型文の側は切り替えない (1.1.11 から)
                         function Send-Wheel([int]$Delta) {
                             $W::Wheel($Delta)
                             [void](Wait-Pumping { $false } 200)
@@ -3039,29 +2974,11 @@ try {
                         $wheelPt = Get-ItemCenter $popup 0
                         [void]$W::SetCursorPos($wheelPt.X, $wheelPt.Y)
                         [void](Wait-Pumping { $false } 100)
-                        Send-Wheel 120
-                        Check 'ホイール: 履歴モードで ↑ に回しても履歴のまま (回り込まない)' (Test-Title (Get-PopupLabels) 'クリップボード履歴') "labels=[$(Get-PopupLabels)]"
                         Send-Wheel -120
-                        Check 'ホイール: ↓ に回すと定型文モードになる' (Test-Title (Get-PopupLabels) '定型文') "labels=[$(Get-PopupLabels)]"
                         Send-Wheel -120
-                        Check 'ホイール: 定型文モードで ↓ に回しても定型文のまま (回り込まない)' (Test-Title (Get-PopupLabels) '定型文') "labels=[$(Get-PopupLabels)]"
+                        Check 'ホイール: ↓ に回しても履歴の側のまま (定型文に切り替えない)' (Test-Title (Get-PopupLabels) 'クリップボード履歴') "labels=[$(Get-PopupLabels)]"
                         Send-Wheel 120
-                        Check 'ホイール: ↑ に回すと履歴モードに戻る' (Test-Title (Get-PopupLabels) 'クリップボード履歴') "labels=[$(Get-PopupLabels)]"
-                        # 高精度ホイールの細かい量は、1 ノッチ分 (120) たまるまで切り替えない
-                        Send-Wheel -40
-                        $afterSmall = Test-Title (Get-PopupLabels) 'クリップボード履歴'
-                        Send-Wheel -40
-                        Send-Wheel -40
-                        Check 'ホイール: 細かい量は 1 ノッチ分たまってから切り替わる' ($afterSmall -and (Test-Title (Get-PopupLabels) '定型文')) "small=$afterSmall labels=[$(Get-PopupLabels)]"
-                        # 見出しの上で回しても切り替わる
-                        foreach ($child in $W::Children($popup)) {
-                            if ($W::GetClass($child) -like '*STATIC*' -and $W::GetText($child) -like '定型文*') {
-                                $hr = $W::GetRect($child)
-                                [void]$W::SetCursorPos($hr.Left + 10, $hr.Top + [int]($hr.Height / 2))
-                            }
-                        }
-                        Send-Wheel 120
-                        Check 'ホイール: 見出しの上で回しても切り替わる' (Test-Title (Get-PopupLabels) 'クリップボード履歴') "labels=[$(Get-PopupLabels)]"
+                        Check 'ホイール: ↑ に回しても履歴の側のまま' (Test-Title (Get-PopupLabels) 'クリップボード履歴') "labels=[$(Get-PopupLabels)]"
                         [void]$W::SetCursorPos($boxRect.Right + 300, $boxRect.Top + 40)
                         Invoke-HotkeyRelease
                         [void](Wait-Until { -not $W::IsWindowVisible($popup) } 1000)
@@ -3087,7 +3004,7 @@ try {
                         [void]$W::SetCursorPos($boxRect.Right + 300, $boxRect.Top + 40)
                         Invoke-HotkeyPress
                         [void](Wait-Until { $W::IsWindowVisible($popup) } 1000)
-                        Check '定型文: 履歴モードの間は Esc を横取りしない' ($W::CanRegisterHotkey($owner, [uint32]0, $escVk))
+                        Check '定型文: 小窓を出している間は、履歴の側でも Esc を Copipe が受け取る' (-not $W::CanRegisterHotkey($owner, [uint32]0, $escVk))
                         Send-Key 0x09 1
                         $labels = Get-PopupLabels
                         $items = Get-PopupItems $popup
@@ -3096,18 +3013,18 @@ try {
                         Send-Key 0x1B 1
                         Check '定型文: 一番上で Esc を押しても、一番上のまま (小窓も出たまま)' ((Test-Title (Get-PopupLabels) '定型文') -and $W::IsWindowVisible($popup)) "labels=[$(Get-PopupLabels)]"
 
-                        Send-Key 0x32 1   # 2: グループ「社外」
+                        Use-Row 1   # グループ「社外」
                         $labels = Get-PopupLabels
                         $items = Get-PopupItems $popup
-                        Check '定型文: グループの番号を押すと、その中に入る (見出しに階層が出る)' ((Test-Title $labels '定型文 > 社外') -and $items.Count -eq 10 -and $items[2] -ceq '締め' -and $items[3] -ceq '├ 挨拶' -and $items[0] -ceq '') ("labels=[$labels] items=" + (Format-Items $items))
+                        Check '定型文: グループを選んで Enter を押すと、その中に入る (見出しに階層が出る)' ((Test-Title $labels '定型文 > 社外') -and $items.Count -eq 10 -and $items[2] -ceq '締め' -and $items[3] -ceq '├ 挨拶' -and $items[0] -ceq '') ("labels=[$labels] items=" + (Format-Items $items))
                         Check '定型文: グループに入っても、入力はしない' ($box.Text -ceq '前:') ("text=[" + $box.Text + "]")
-                        Send-Key 0x34 1   # 4: グループ「挨拶」
+                        Use-Row 3   # グループ「挨拶」
                         $labels = Get-PopupLabels
                         $items = Get-PopupItems $popup
                         Check '定型文: さらに中のグループにも入れる。表示名が無い定型文は本文の 1 行目を出す' ((Test-Title $labels '定型文 > 社外 > 挨拶') -and $items[0] -ceq '定型文検証 挨拶') ("labels=[$labels] items=" + (Format-Items $items))
-                        Send-Key 0x31 1   # 1: 定型文
+                        Use-Row 0   # 定型文
                         $phraseMs = Wait-Pumping { $box.Text -ceq "前:定型文検証 挨拶`r`n2行目" } 3000
-                        Check '定型文: 定型文の番号を押すと、本文の全文 (改行を含む) が入力される' ($phraseMs -ge 0) ("text=[" + $box.Text + "]")
+                        Check '定型文: 定型文を選んで Enter を押すと、本文の全文 (改行を含む) が入力される' ($phraseMs -ge 0) ("text=[" + $box.Text + "]")
                         Check '定型文: 入力しても小窓は出たまま' ($W::IsWindowVisible($popup))
                         Send-Key 0x1B 1
                         Check '定型文: Esc で 1 つ上の階層に戻る' (Test-Title (Get-PopupLabels) '定型文 > 社外') "labels=[$(Get-PopupLabels)]"
@@ -3130,7 +3047,7 @@ try {
                         [void]$W::SetCursorPos($boxRect.Right + 300, $boxRect.Top + 40)
 
                         Send-Key 0x09 1   # 履歴へ
-                        Check '定型文: 履歴モードに戻すと Esc の横取りをやめる' ($W::CanRegisterHotkey($owner, [uint32]0, $escVk))
+                        Check '定型文: 履歴の側に戻しても Esc は受け取ったまま' (-not $W::CanRegisterHotkey($owner, [uint32]0, $escVk))
                         Send-Key 0x09 1   # また定型文へ
                         Check '定型文: 小窓を出したまま定型文モードに入り直すと、前にいた階層 (社外) から' (Test-Title (Get-PopupLabels) '定型文 > 社外') "labels=[$(Get-PopupLabels)]"
                         # 社外に入ったまま離す
@@ -3284,11 +3201,11 @@ try {
                         [void](Wait-Until { $W::IsWindowVisible($popup) } 1000)
                         Send-Key 0x09 1
                         $items = Get-PopupItems $popup
-                        Send-Key 0x31 1
+                        Use-Row 0
                         $regMs = Wait-Pumping { $box.Text -ceq "前:E2E本文`r`n2行目" } 3000
                         Invoke-HotkeyRelease
                         [void](Wait-Until { -not $W::IsWindowVisible($popup) } 1000)
-                        Check '登録: 登録した定型文が表示名で出て、数字キーで本文を入力できる' ($items[0] -ceq 'E2E表示名' -and $regMs -ge 0) ("items=" + (Format-Items $items) + " text=[" + $box.Text + "] 前面=" + ($W::GetForegroundWindow() -eq $target.Handle) + " フォーカス=" + $box.Focused + " 1 を登録できるか=" + $W::CanRegisterHotkey($owner, [uint32]0, [uint32]0x31))
+                        Check '登録: 登録した定型文が表示名で出て、Enter で本文を入力できる' ($items[0] -ceq 'E2E表示名' -and $regMs -ge 0) ("items=" + (Format-Items $items) + " text=[" + $box.Text + "] 前面=" + ($W::GetForegroundWindow() -eq $target.Handle) + " フォーカス=" + $box.Focused + " 1 を登録できるか=" + $W::CanRegisterHotkey($owner, [uint32]0, [uint32]0x31))
 
                         # 定型文の枠: 編集と削除
                         $menu = Open-RowMenu 0 -Phrases
@@ -3519,16 +3436,16 @@ try {
                         [void](Wait-Pumping { $false } 300)
                         Check 'ドラッグ: 途中でホットキーを離すと、小窓が消えてドラッグも取り消される' ([System.IO.File]::ReadAllText($phrasesPath) -ceq $before)
 
-                        # ドラッグの後も、数字キーでの入力は普通にできる
+                        # ドラッグの後も、↓ と Enter での入力は普通にできる
                         Reset-Target
                         Open-Phrases
-                        Send-Key 0x31 1   # 1: 箱 (グループ) に入る
+                        Use-Row 0   # 箱 (グループ) に入る
                         $afterDragLabels = Get-PopupLabels
-                        Send-Key 0x36 1   # 6: ドラッグB
+                        Use-Row 5   # ドラッグB
                         $afterDragMs = Wait-Pumping { $box.Text -ceq '前:ドラッグB' } 3000
                         $afterDragFg = $W::GetForegroundWindow()
                         Close-Popup
-                        Check 'ドラッグ: 並べ替えた後も、数字キーでグループに入って入力できる' ($afterDragMs -ge 0) ("text=[" + $box.Text + "]" + " labels=[$afterDragLabels] 前面=" + $W::GetClass($afterDragFg) + " [" + $W::GetText($afterDragFg) + "]" + " 入力先=" + ($afterDragFg -eq $target.Handle))
+                        Check 'ドラッグ: 並べ替えた後も、Enter でグループに入って入力できる' ($afterDragMs -ge 0) ("text=[" + $box.Text + "]" + " labels=[$afterDragLabels] 前面=" + $W::GetClass($afterDragFg) + " [" + $W::GetText($afterDragFg) + "]" + " 入力先=" + ($afterDragFg -eq $target.Handle))
 
                         # ---- 定型文: 小窓の外 (他のアプリ) へドラッグ＆ドロップする ----
                         # 一番上: [文字, ファイル, グループ]
@@ -3556,9 +3473,9 @@ try {
                         Check '外へドラッグ: 外へ落としても、定型文は変わらない' ([System.IO.File]::ReadAllText($phrasesPath) -ceq $before)
                         Check '外へドラッグ: 外へ落としても、入力先には何も入力しない' ($box.Text -ceq '前:') ("text=[" + $box.Text + "]")
                         Check '外へドラッグ: 落とした後も小窓は出たまま' ($W::IsWindowVisible($popup))
-                        Send-Key 0x31 1   # 1: 外へ定型文
+                        Use-Row 0   # 外へ定型文
                         $afterOutMs = Wait-Pumping { $box.Text -ceq "前:外へ定型文 1行目`r`n2行目" } 3000
-                        Check '外へドラッグ: 落とした後も、数字キーで入力できる' ($afterOutMs -ge 0) ("text=[" + $box.Text + "]")
+                        Check '外へドラッグ: 落とした後も、Enter で入力できる' ($afterOutMs -ge 0) ("text=[" + $box.Text + "]")
                         Close-Popup
                         $dropTarget.Hide()
 
@@ -3589,8 +3506,8 @@ try {
                         }
                         Reset-Target
                         Open-Phrases
-                        Send-Key 0x31 1   # 外側
-                        Send-Key 0x31 1   # 内側
+                        Use-Row 0   # 外側
+                        Use-Row 0   # 内側
                         $labels = Get-PopupLabels
                         Check 'パンくず: (準備) 2 階層下まで入れた' (Test-Title $labels '定型文 > 外側 > 内側') "labels=[$labels]"
                         $pt = Get-SegmentPoint 2
@@ -3604,7 +3521,7 @@ try {
                         [void](Wait-Pumping { Test-Title (Get-PopupLabels) '定型文 > 外側' } 1000)
                         $items = Get-PopupItems $popup
                         Check 'パンくず: 途中の階層名をクリックすると、その階層へ移る' ((Test-Title (Get-PopupLabels) '定型文 > 外側') -and $items[0] -ceq '├ 内側') ("labels=[$(Get-PopupLabels)] items=" + (Format-Items $items))
-                        Send-Key 0x31 1   # また内側へ
+                        Use-Row 0   # また内側へ
                         $pt = Get-SegmentPoint 0
                         [void]$W::SetCursorPos($pt.X, $pt.Y)
                         $W::LeftClick()
@@ -3776,9 +3693,9 @@ try {
                         $fgMs = Wait-Pumping { $W::GetForegroundWindow() -eq $target.Handle } 1000
                         Check 'ピン止め: メニューで選んだ後も、元のアプリが前面のまま' ($fgMs -ge 0)
                         Check 'ピン止め: 小窓は出たまま' ($W::IsWindowVisible($popup))
-                        Send-Key 0x31 1   # 1
+                        Use-Row 1   # 普通の履歴の 1 件目 (ピン止めの次の行)
                         $pinNumMs = Wait-Pumping { $box.Text -ceq '前:数字キー検証 11' } 3000
-                        Check 'ピン止め: ピン止めは数字なし (a〜z)。数字キー 1 は普通の履歴の 1 件目を入力する' ($pinNumMs -ge 0) ("text=[" + $box.Text + "]")
+                        Check 'ピン止め: ピン止めの次の行 (普通の履歴の 1 件目) を Enter で入力できる' ($pinNumMs -ge 0) ("text=[" + $box.Text + "]")
                         $pt = Get-ItemCenter $popup 0
                         [void]$W::SetCursorPos($pt.X, $pt.Y)
                         $W::DoubleClick()
@@ -3894,9 +3811,9 @@ try {
                         $items = Get-PopupItems $popup
                         Check '並べ替え: 普通の履歴の最後の行を先頭に落とすと、先頭に移る' ($items[3] -ceq '並べ替えI4' -and $items[4] -ceq '並べ替えI1' -and $items[6] -ceq '並べ替えI3') ("items=" + (Format-Items $items))
                         Check '並べ替え: 普通の履歴の並びが保存される' (((Read-SavedHistory).Items -join ',') -ceq '並べ替えI4,並べ替えI1,並べ替えI2,並べ替えI3') "items=$((Read-SavedHistory).Items -join ',')"
-                        Send-Key 0x31 1
+                        Use-Row 3   # 普通の履歴の先頭の行
                         $moveNumMs = Wait-Pumping { $box.Text -ceq '前:並べ替えI4' } 3000
-                        Check '並べ替え: 番号は新しい並びで振られる (数字キー 1 で移した項目が入る)' ($moveNumMs -ge 0) ("text=[" + $box.Text + "]")
+                        Check '並べ替え: 新しい並びで入力される (普通の履歴の先頭の行を Enter で使うと、移した項目が入る)' ($moveNumMs -ge 0) ("text=[" + $box.Text + "]")
 
                         Invoke-Drag (Get-RowPoint 3) (Get-RowPoint 5)
                         [void](Wait-Pumping { ((Read-SavedHistory).Items -join ',') -ceq '並べ替えI1,並べ替えI2,並べ替えI4,並べ替えI3' } 2000)

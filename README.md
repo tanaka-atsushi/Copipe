@@ -31,10 +31,13 @@ Requires Windows 10 or 11.
 ## How to use
 
 1. Start Copipe. An icon appears in the system tray, and from now on the text you copy is kept in the history.
-2. **Press the hotkey** (CapsLock by default). The popup shows your history, newest first, and stays open.
-3. **Double-click an item**, or select it with **↑↓** and press **Enter**. The full text, including line breaks and tabs, is typed where your text cursor is.
+2. **Hold down the hotkey** (CapsLock by default). The popup shows your history, newest first.
+3. While holding it, **double-click an item**, or select it with **↑↓** and press **Enter**. The full text, including line breaks and tabs, is typed where your text cursor is. You can type more items while you keep holding the key.
+4. **Release the hotkey** and the popup closes.
 
-The popup closes when you:
+In this mode the popup does not take the focus, so it has no search box, and Esc only goes up one snippet level.
+
+Set **Show popup** to **Until used** to keep the popup open after you release the hotkey. It then closes when you:
 
 - use an item (type it or open it). Opening a snippet group does not close it.
 - press **Esc**. Inside a snippet group, Esc goes up one level first; at the top level it closes the popup.
@@ -43,7 +46,7 @@ The popup closes when you:
 While the popup (its search box) is in front, it takes all keys. Click another app and the popup stays open,
 but your keys go to that app (arrow keys, Enter and Esc too); click the popup to type in it again.
 
-**Find snippets by name**: the popup has a search box at the top, ready to type in when the popup opens.
+**Find snippets by name** (Until used only): the popup has a search box at the top, ready to type in when the popup opens.
 It is an ordinary text box: type anything, Japanese (IME) included.
 The first history item is already selected, so Enter types it right away.
 Type to list the snippets and groups whose names contain what you typed, from every level (names that start with it come first). Use ↑↓ to pick one and Enter to use it
@@ -107,6 +110,7 @@ Settings opens automatically the first time you start Copipe.
 | Setting | |
 |---|---|
 | **Hotkey** | The key you press to show the popup. F1, Pause, CapsLock and so on. It must be a single key: Ctrl, Shift, Alt and Win combinations are not allowed. |
+| **Show popup** | While held (default): the popup shows while you hold the hotkey. Until used: it stays open until you use an item, press Esc or press the hotkey again. |
 | **Mode key** | Switches the active side (history / snippets) while the popup is open (Tab by default). |
 | **Paste with** | Double-click (default) or single-click. |
 | **Language** | Auto (follow Windows), English or Japanese. |
