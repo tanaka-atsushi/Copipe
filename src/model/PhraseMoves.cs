@@ -52,12 +52,12 @@ namespace Copipe.Model
 
         /// <summary>
         /// fromGroup の fromIndex 番目と、toGroup の toIndex 番目を入れ替えられるか (相手が空きなら移動)。
-        /// 別の階層どうしでもよい。
+        /// 別の階層どうしでもよい。toIndex は末尾より後ろでもよい (間は空きの枠になる)。
         /// </summary>
         public static bool CanSwap(PhraseNode fromGroup, int fromIndex, PhraseNode toGroup, int toIndex)
         {
             PhraseNode node = SlotAt(fromGroup, fromIndex);
-            if (node == null || !IsSlot(toGroup, toIndex))
+            if (node == null || toGroup == null || !toGroup.IsGroup || toIndex < 0)
             {
                 return false;
             }
@@ -71,7 +71,7 @@ namespace Copipe.Model
                 return false;
             }
             // 入れ替えの相手が、元の階層を中に含むなら輪になる
-            PhraseNode other = toGroup.Slots[toIndex];
+            PhraseNode other = toGroup.SlotAt(toIndex);
             return !Contains(other, fromGroup);
         }
 
@@ -83,8 +83,8 @@ namespace Copipe.Model
                 return false;
             }
             PhraseNode node = fromGroup.Slots[fromIndex];
-            fromGroup.Slots[fromIndex] = toGroup.Slots[toIndex];
-            toGroup.Slots[toIndex] = node;
+            fromGroup.Slots[fromIndex] = toGroup.SlotAt(toIndex);
+            toGroup.SetSlot(toIndex, node);
             fromGroup.FitSlots();
             toGroup.FitSlots();
             return true;

@@ -950,7 +950,7 @@ namespace Copipe
             pane.AllowDrag = true;
             pane.AllowExternalDrop = true;
             pane.ExternalDropAnywhere = false;
-            // 空きの枠も ↑↓ で選べる (Enter で登録画面を出す)
+            // 途中の空きの枠も ↑↓ で選べる (Enter で登録画面を出す)。末尾の空きの枠は飛ばす
             pane.SelectEmptyRows = true;
 
             // 登録・削除のあとも、末尾にちょうど 1 つ空きの枠が出るようにそろえる
@@ -1207,11 +1207,7 @@ namespace Copipe
                 int slot = PhraseDropSlot(target, out group);
                 if (slot >= 0)
                 {
-                    if (slot == group.Slots.Count)
-                    {
-                        group.Slots.Add(null);
-                    }
-                    group.Slots[slot] = PhraseFromHistory(text);
+                    group.SetSlot(slot, PhraseFromHistory(text));
                     group.FitSlots();
                     SavePhrases();
                 }
@@ -1246,7 +1242,7 @@ namespace Copipe
         }
 
         /// <summary>
-        /// 履歴の項目を定型文として落とす枠。今の階層の空きの枠ならそこ、グループの行の中央か見出しの階層名なら
+        /// 履歴の項目を定型文として落とす枠。今の階層の空きの枠 (最後の行より下の空いたところも) ならそこ、グループの行の中央か見出しの階層名なら
         /// そのグループの最初の空き (定型文のドラッグと同じ)。落とせなければ -1。
         /// </summary>
         private int PhraseDropSlot(DropTarget target, out PhraseNode group)
@@ -1257,7 +1253,7 @@ namespace Copipe
             {
                 case DropKind.Swap:
                     group = CurrentPhraseGroup;
-                    return target.Index >= 0 && target.Index < slots.Count && slots[target.Index] == null ? target.Index : -1;
+                    return target.Index >= 0 && group.SlotAt(target.Index) == null ? target.Index : -1;
                 case DropKind.Into:
                     group = target.Index >= 0 && target.Index < slots.Count ? slots[target.Index] : null;
                     break;
@@ -1583,8 +1579,7 @@ namespace Copipe
                 return;
             }
             PhraseNode group = CurrentPhraseGroup;
-            if (_dialogOpen || _mode != PopupMode.Phrases || index < 0 || index >= group.Slots.Count ||
-                group.Slots[index] != null)
+            if (_dialogOpen || _mode != PopupMode.Phrases || index < 0 || group.SlotAt(index) != null)
             {
                 return;
             }

@@ -51,6 +51,9 @@ namespace Copipe.UI
         private DropTarget _hover = DropTarget.Nowhere;
         private DropTarget _dropTarget = DropTarget.Nowhere;
 
+        // 右クリックのメニューを出している、末尾の空きの枠かそれより下の位置。無ければ -1
+        private int _menuSlot = -1;
+
         /// <summary>ドラッグした項目を止めたままにすると、グループ (階層) を開くまでの時間。</summary>
         private const int SpringOpenMs = 1000;
 
@@ -86,6 +89,14 @@ namespace Copipe.UI
             _list.IntegralHeight = false;
             _list.SelectionMode = SelectionMode.One;
             _list.DrawItem += OnDrawItem;
+            _list.RowsPainted += DrawSlotMarks;
+            _list.SelectedIndexChanged += delegate
+            {
+                if (IsTrailingEmpty(_list.SelectedIndex))
+                {
+                    _list.SelectedIndex = -1;
+                }
+            };
             // ListBox は、1 回目のクリックで MouseClick、ダブルクリックの 2 回目で MouseDoubleClick を出す
             // (2 回目で MouseClick は出ない)。設定に応じてどちらか一方だけで選ぶので、
             // シングルクリックの設定でうっかりダブルクリックしても選ぶのは 1 回だけになる
@@ -223,14 +234,18 @@ namespace Copipe.UI
             return string.IsNullOrWhiteSpace(text) ? null : text;
         }
 
-        /// <summary>落とせる行 (空きの枠) の位置。その位置が空きの枠でなければ -1。どこでもよいなら 0。</summary>
+        /// <summary>落とせる行 (空きの枠。定型文の欄では、最後の行より下の空いたところも) の位置。その位置が空きの枠でなければ -1。どこでもよいなら 0。</summary>
         private int EmptyRowAtScreen(int x, int y)
         {
             if (ExternalDropAnywhere)
             {
                 return 0;
             }
-            int index = RowIndexAt(_list.PointToClient(new Point(x, y)));
+            int index = SlotIndexAt(_list.PointToClient(new Point(x, y)));
+            if (index >= _list.Items.Count)
+            {
+                return index;
+            }
             PopupRow row = index < 0 ? null : _list.Items[index] as PopupRow;
             return (row != null && row.Kind == PopupRowKind.Empty) ? index : -1;
         }
@@ -547,10 +562,10 @@ namespace Copipe.UI
         }
 
         /// <summary>
-        /// 右クリックした位置の行。定型文の欄では、最後の行より下の空いたところにも空きの枠が並んでいるとみなし、
+        /// その位置の枠 (右クリックした枠・落とす先の枠)。定型文の欄では、最後の行より下の空いたところにも空きの枠が並んでいるとみなし、
         /// その位置の番号を返す (一覧の行数以上になる)。
         /// </summary>
-        private int ContextRowAt(Point location)
+        private int SlotIndexAt(Point location)
         {
             int index = RowIndexAt(location);
             int last = _list.Items.Count - 1;
@@ -561,6 +576,13 @@ namespace Copipe.UI
                 return index;
             }
             return last + (location.Y - _list.GetItemRectangle(last).Top) / _list.ItemHeight;
+        }
+
+        /// <summary>定型文の欄の末尾の空きの枠か。↑↓ でもクリックでも選べない。</summary>
+        private bool IsTrailingEmpty(int index)
+        {
+            PopupRow row = SelectEmptyRows && index >= 0 && index == _list.Items.Count - 1 ? _list.Items[index] as PopupRow : null;
+            return row != null && row.Kind == PopupRowKind.Empty;
         }
 
         private bool IsGroupAt(Point location)
@@ -634,17 +656,29 @@ namespace Copipe.UI
             {
                 return;
             }
-            int index = ContextRowAt(e.Location);
+            int index = SlotIndexAt(e.Location);
             if (index < 0)
             {
                 return;
             }
-            // どの行のメニューか分かるよう、メニューを出す前に選択状態にする (下の空いたところには選ぶ行が無い)
+            // どの行のメニューか分かるよう、メニューを出す前に選択状態にする (末尾の空きの枠と、下の空いたところは選ばない)
             _list.SelectedIndex = index < _list.Items.Count ? index : -1;
             Action<int, Point> handler = RowContextRequested;
-            if (handler != null)
+            if (handler == null)
+            {
+                return;
+            }
+            // 選べない枠でも、どこに登録するか分かるよう、メニューを出している間 (handler から戻るまで) だけ青くする
+            _menuSlot = index >= _list.Items.Count || IsTrailingEmpty(index) ? index : -1;
+            _list.Invalidate();
+            try
             {
                 handler(index, _list.PointToScreen(e.Location));
+            }
+            finally
+            {
+                _menuSlot = -1;
+                _list.Invalidate();
             }
         }
 
@@ -814,12 +848,12 @@ namespace Copipe.UI
             Point inList = _list.PointToClient(screen);
             if (_list.ClientRectangle.Contains(inList))
             {
-                int index = RowIndexAt(inList);
+                int index = SlotIndexAt(inList);
                 if (index < 0)
                 {
                     return DropTarget.Nowhere;
                 }
-                PopupRow row = _list.Items[index] as PopupRow;
+                PopupRow row = index < _list.Items.Count ? _list.Items[index] as PopupRow : null;
                 if (row != null && row.Kind == PopupRowKind.Group)
                 {
                     Rectangle bounds = _list.GetItemRectangle(index);
@@ -890,6 +924,11 @@ namespace Copipe.UI
                 return;
             }
 
+            // ListBox は押した時点で行を選び、離してから知らせるので、末尾の空きの枠は描くときにも選択の色を出さない
+            if (IsTrailingEmpty(e.Index))
+            {
+                e = new DrawItemEventArgs(e.Graphics, e.Font, e.Bounds, e.Index, DrawItemState.None, _list.ForeColor, _list.BackColor);
+            }
             e.DrawBackground();
 
             // NoPrefix: 履歴の & をアクセスキーの印として消さない
@@ -988,6 +1027,27 @@ namespace Copipe.UI
             TextRenderer.DrawText(e.Graphics, line, e.Font, textBounds, textColor, flags);
         }
 
+        /// <summary>
+        /// 最後の行より下の空いたところの印を描く (行が無いので OnDrawItem では描けない)。落とす先は薄い青、
+        /// 右クリックのメニューを出している枠 (末尾の空きの枠も) は、ほかの行を右クリックしたときと同じ青。
+        /// </summary>
+        private void DrawSlotMarks(Graphics graphics)
+        {
+            int last = _list.Items.Count - 1;
+            bool drop = _dropTarget.Kind == DropKind.Swap && _dropTarget.Index > last;
+            int slot = drop ? _dropTarget.Index : _menuSlot;
+            if (last < 0 || slot < 0)
+            {
+                return;
+            }
+            Rectangle bounds = _list.GetItemRectangle(last);
+            bounds.Offset(0, (slot - last) * _list.ItemHeight);
+            using (SolidBrush brush = new SolidBrush(drop ? DropSwapColor : SystemColors.Highlight))
+            {
+                graphics.FillRectangle(brush, bounds);
+            }
+        }
+
         /// <summary>今表示している一覧の index 番目 (0 始まり) が入力できる項目なら、その全文。そうでなければ null。</summary>
         public string ItemAt(int index)
         {
@@ -1055,13 +1115,13 @@ namespace Copipe.UI
         }
 
         /// <summary>
-        /// ↑↓ で空きの枠も選べるか (定型文の欄。空きの枠で Enter を押すと登録画面を出す)。
+        /// ↑↓ で途中の空きの枠も選べるか (定型文の欄。空きの枠で Enter を押すと登録画面を出す)。末尾の空きの枠は選べない。
         /// false なら空きの枠は飛ばす (履歴の欄)。
         /// </summary>
         public bool SelectEmptyRows { get; set; }
 
         /// <summary>
-        /// 選択を step (上なら -1、下なら +1) 行動かす。空きの枠は飛ばし (SelectEmptyRows なら飛ばさない)、端まで来たら反対側へ回る。
+        /// 選択を step (上なら -1、下なら +1) 行動かす。空きの枠は飛ばし (SelectEmptyRows なら飛ばすのは末尾だけ)、端まで来たら反対側へ回る。
         /// 何も選んでいないときは、直前に入力した行から動かす。それも無ければ、下なら最初の行、上なら最後の行を選ぶ。
         /// </summary>
         public void MoveSelection(int step)
@@ -1080,7 +1140,7 @@ namespace Copipe.UI
             {
                 int i = ((start + step * n) % count + count) % count;
                 PopupRow row = _list.Items[i] as PopupRow;
-                if (row != null && (row.Kind != PopupRowKind.Empty || SelectEmptyRows))
+                if (row != null && (row.Kind != PopupRowKind.Empty || (SelectEmptyRows && !IsTrailingEmpty(i))))
                 {
                     _list.SelectedIndex = i;
                     return;

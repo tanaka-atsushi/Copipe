@@ -13,6 +13,7 @@ namespace Copipe.UI
     /// </summary>
     internal sealed class DragListBox : ListBox
     {
+        private const int WM_PAINT = 0x000F;
         private const int WM_MOUSEMOVE = 0x0200;
         private const int WM_LBUTTONDOWN = 0x0201;
         private const int WM_LBUTTONUP = 0x0202;
@@ -54,6 +55,9 @@ namespace Copipe.UI
 
         /// <summary>ドラッグが途中で終わったとき (マウスの捕捉を失った・取り消された)。</summary>
         public event Action DragAborted;
+
+        /// <summary>行を描き終えたとき。最後の行より下の空いたところに描くために使う。</summary>
+        public event Action<Graphics> RowsPainted;
 
         /// <summary>ドラッグをやめる (Esc や小窓を消したとき)。DragAborted は出さない。</summary>
         public void CancelDrag()
@@ -140,6 +144,13 @@ namespace Copipe.UI
                 }
             }
             base.WndProc(ref m);
+            if (m.Msg == WM_PAINT && RowsPainted != null)
+            {
+                using (Graphics graphics = CreateGraphics())
+                {
+                    RowsPainted(graphics);
+                }
+            }
         }
 
         private bool IsBeyondDragSize(Point p)

@@ -1439,6 +1439,10 @@ try {
         $t = New-Tree
         Check '並べ替え: 末尾の枠を空きに移すと、末尾の空きは 1 つにそろう' ($PM::Swap($t.Root, 4, $t.Root, 2) -and $t.Root.Slots[2] -eq $t.Full -and $t.Root.Slots.Count -eq 5 -and $null -eq $t.Root.Slots[4]) "count=$($t.Root.Slots.Count)"
         $t = New-Tree
+        Check '並べ替え: 末尾より後ろにも移せる (間は空き、その後ろに空きが 1 つ)' ($PM::Swap($t.Root, 0, $t.Root, 8) -and $null -eq $t.Root.Slots[0] -and $t.Root.Slots[4] -eq $t.Full -and $null -eq $t.Root.Slots[5] -and $null -eq $t.Root.Slots[7] -and $t.Root.Slots[8] -eq $t.A -and $t.Root.Slots.Count -eq 10 -and $null -eq $t.Root.Slots[9]) "count=$($t.Root.Slots.Count)"
+        Check '並べ替え: 別の階層の末尾より後ろにも移せる' ($PM::Swap($t.Root, 3, $t.G, 4) -and $t.G.Slots[4] -eq $t.B -and $null -eq $t.G.Slots[2] -and $null -eq $t.Root.Slots[3])
+        Check '並べ替え: グループは、自分の中の末尾より後ろには移せない (入れ子が輪になる)' (-not $PM::CanSwap($t.Root, 1, $t.G, 9))
+        $t = New-Tree
         Check '並べ替え: 定型文とグループも入れ替えられる' ($PM::Swap($t.Root, 0, $t.Root, 1) -and $t.Root.Slots[0] -eq $t.G -and $t.Root.Slots[1] -eq $t.A)
         $t = New-Tree
         Check '並べ替え: 同じ枠どうしは入れ替えない' (-not $PM::CanSwap($t.Root, 0, $t.Root, 0))
@@ -1725,7 +1729,76 @@ try {
             Check '右クリック: 空きの枠では、その枠のメニューを求めて選ぶ' (($script:contextRows -join ',') -ceq '1' -and $paneList.SelectedIndex -eq 1) "context=$($script:contextRows)"
             Send-RowClick 3 'Right'; Send-RowClick 6 'Right'
             Check '右クリック: 下の空いたところでは、押した位置の番号でメニューを求める (選ぶ行は無い)' (($script:contextRows -join ',') -ceq '1,3,6' -and $paneList.SelectedIndex -eq -1) "context=$($script:contextRows)"
+
+            # 落とす先 (小窓の中のドラッグ・他のアプリから)
+            function Get-DropAt([int]$Row) {
+                $pt = $paneList.PointToScreen([System.Drawing.Point]::new(10, $Row * $paneList.ItemHeight + [int]($paneList.ItemHeight / 2)))
+                $target = $PP.GetMethod('HitTestHere', $F).Invoke($pane, [object[]]@($pt))
+                return "$($target.Kind):$($target.Index)/$($PP.GetMethod('EmptyRowAtScreen', $F).Invoke($pane, [object[]]@($pt.X, $pt.Y)))"
+            }
+            $drops = (0, 1, 2, 3, 6 | ForEach-Object { Get-DropAt $_ }) -join ' '
+            Check '落とす先: 定型文の欄の下の空いたところは、その位置の空きの枠とみなす' ($drops -ceq 'Swap:0/-1 Swap:1/1 Into:2/-1 Swap:3/3 Swap:6/6') "got=$drops"
+
+            # ↑↓: 途中の空きの枠 (1) には止まり、末尾の空きの枠 (3) は飛ばす
+            $rows.Add([Activator]::CreateInstance($PR, [object[]]@([Enum]::Parse($RK, 'Empty'), '')))
+            $a = New-Object 'object[]' 2; $a[0] = $rows; $a[1] = ''
+            [void]$PP.GetMethod('SetRows').Invoke($pane, $a)
+            $down = (1..4 | ForEach-Object { $pane.MoveSelection(1); $paneList.SelectedIndex }) -join ','
+            Check '↓: 途中の空きの枠には止まり、末尾の空きの枠は飛ばして先頭に回る' ($down -ceq '0,1,2,0') "got=$down"
+            $pane.MoveSelection(-1)
+            Check '↑: 先頭からは、末尾の空きの枠を飛ばして最後の定型文に回る' ($paneList.SelectedIndex -eq 2) "got=$($paneList.SelectedIndex)"
+            # クリックで選ぶのは ListBox 自身の処理なので、欄の WndProc に押す・離すを直接渡す (マウスは使わない)
+            function Send-ListPress([int]$Row) {
+                $lp = [IntPtr](((($Row * $paneList.ItemHeight) + 5) -shl 16) -bor 10)
+                foreach ($msg in 0x0201, 0x0202) {
+                    $message = [System.Windows.Forms.Message]::Create($paneList.Handle, $msg, [IntPtr]::Zero, $lp)
+                    [void]$paneList.GetType().GetMethod('WndProc', $F).Invoke($paneList, [object[]]@($message))
+                }
+            }
+            Send-ListPress 1
+            Check 'クリック: 途中の空きの枠は選ばれる' ($paneList.SelectedIndex -eq 1) "got=$($paneList.SelectedIndex)"
+            Send-ListPress 3
+            Check 'クリック: 末尾の空きの枠は選ばれない' ($paneList.SelectedIndex -eq -1) "got=$($paneList.SelectedIndex)"
+            Send-RowClick 3 'Right'
+            Check '右クリック: 末尾の空きの枠はメニューを求めるが、選ばれない' ($script:contextRows[-1] -eq 3 -and $paneList.SelectedIndex -eq -1) "context=$($script:contextRows) selected=$($paneList.SelectedIndex)"
+            # メニューを出している間 (RowContextRequested の中) だけ、登録する位置を青くする
+            function Get-MenuMark {
+                $bmp = New-Object System.Drawing.Bitmap 100, 400
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                [void]$PP.GetMethod('DrawSlotMarks', $F).Invoke($pane, [object[]]@($g))
+                $g.Dispose()
+                $blue = 0..9 | Where-Object { $bmp.GetPixel(10, [int](($_ + 0.5) * $paneList.ItemHeight)).ToArgb() -eq [System.Drawing.SystemColors]::Highlight.ToArgb() }
+                $bmp.Dispose()
+                return $blue -join '+'
+            }
+            $script:menuMarks = @()
+            $markHandler = [Action[int, System.Drawing.Point]] { param($i, $s) $script:menuMarks += "${i}:$(Get-MenuMark)" }
+            $PP.GetEvent('RowContextRequested').AddEventHandler($pane, $markHandler)
+            Send-RowClick 1 'Right'; Send-RowClick 3 'Right'; Send-RowClick 6 'Right'
+            $PP.GetEvent('RowContextRequested').RemoveEventHandler($pane, $markHandler)
+            Check '右クリック: 末尾の空きの枠と下の空いたところは、メニューを出している間だけその位置を青くする' (($script:menuMarks -join ' ') -ceq '1: 3:3 6:6' -and (Get-MenuMark) -ceq '') "got=$($script:menuMarks) after=$(Get-MenuMark)"
+            $script:contextRows = @($script:contextRows | Select-Object -First 3)
+            $bmp = New-Object System.Drawing.Bitmap 100, 20
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $colors = foreach ($i in 1, 3) {
+                $draw = [System.Windows.Forms.DrawItemEventArgs]::new($g, $paneList.Font, [System.Drawing.Rectangle]::new(0, 0, 100, 20), $i, [System.Windows.Forms.DrawItemState]::Selected, [System.Drawing.SystemColors]::HighlightText, [System.Drawing.SystemColors]::Highlight)
+                [void]$PP.GetMethod('OnDrawItem', $F).Invoke($pane, [object[]]@($paneList, $draw))
+                $bmp.GetPixel(50, 10).ToArgb()
+            }
+            $g.Dispose(); $bmp.Dispose()
+            Check '描画: 押している間も、末尾の空きの枠は青くしない (途中の空きの枠は青)' ($colors[0] -eq [System.Drawing.SystemColors]::Highlight.ToArgb() -and $colors[1] -eq $paneList.BackColor.ToArgb()) "got=$colors"
+
+            $only = [Activator]::CreateInstance($rows.GetType())
+            $only.Add($rows[3])
+            $a = New-Object 'object[]' 2; $a[0] = $only; $a[1] = ''
+            [void]$PP.GetMethod('SetRows').Invoke($pane, $a)
+            $pane.MoveSelection(1)
+            Check '↓: 空のグループ (末尾の空きの枠だけ) では何も選ばない' ($paneList.SelectedIndex -eq -1) "got=$($paneList.SelectedIndex)"
+            $a = New-Object 'object[]' 2; $a[0] = $rows; $a[1] = ''
+            [void]$PP.GetMethod('SetRows').Invoke($pane, $a)
+
             $pane.SelectEmptyRows = $false   # 履歴の欄
+            Check '落とす先: 履歴の欄の下の空いたところには落とせない' ((Get-DropAt 6) -ceq 'None:-1/-1') "got=$(Get-DropAt 6)"
             Send-RowClick 6 'Right'
             Check '右クリック: 履歴の欄の下の空いたところでは、メニューを求めない' ($script:contextRows.Count -eq 3) "context=$($script:contextRows)"
         } finally { $pane.Dispose() }
