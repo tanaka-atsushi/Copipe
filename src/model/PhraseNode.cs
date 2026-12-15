@@ -72,6 +72,22 @@ namespace Copipe.Model
             Slots.Add(null);
         }
 
+        /// <summary>index 番目の枠の中身。空きの枠と、末尾より後ろは null。</summary>
+        public PhraseNode SlotAt(int index)
+        {
+            return index < Slots.Count ? Slots[index] : null;
+        }
+
+        /// <summary>index 番目の枠に入れる。末尾より後ろなら、間を空きの枠で埋める。</summary>
+        public void SetSlot(int index, PhraseNode node)
+        {
+            while (Slots.Count <= index)
+            {
+                Slots.Add(null);
+            }
+            Slots[index] = node;
+        }
+
         /// <summary>一覧に出す名前。グループは名前、定型文は表示名か、無ければ本文の最初の空でない行。</summary>
         public string Label
         {

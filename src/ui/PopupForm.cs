@@ -79,7 +79,6 @@ namespace Copipe.UI
                     handler(index, screen);
                 }
             };
-            pane.EmptyRowClicked += delegate(int index) { if (pane == _active) { Raise(EmptyRowClicked, index); } };
             pane.RowDragStarted += delegate(int index) { if (pane == _active) { Raise(RowDragStarted, index); } };
             pane.DragOpenRequested += delegate(DropTarget target) { if (pane == _active) { Raise(DragOpenRequested, target); } };
             pane.LevelClicked += delegate(int level) { if (pane == _active) { Raise(LevelClicked, level); } };
@@ -665,9 +664,6 @@ namespace Copipe.UI
 
         /// <summary>行が右クリックされたとき。引数は行の位置 (0 始まり) と、画面上のクリック位置。</summary>
         public event Action<int, Point> RowContextRequested;
-
-        /// <summary>定型文の空きの枠の行がクリックされたとき (1 回のクリックで登録画面を出すため)。</summary>
-        public event Action<int> EmptyRowClicked;
 
         private bool _insertOnSingleClick;
 

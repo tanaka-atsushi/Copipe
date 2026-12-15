@@ -272,11 +272,8 @@ namespace Copipe.UI
         /// </summary>
         public event Action<int> RowActivated;
 
-        /// <summary>行が右クリックされたとき。引数は行の位置 (0 始まり) と、画面上のクリック位置。</summary>
+        /// <summary>行が右クリックされたとき。引数は行の位置 (0 始まり。定型文の下の空いたところなら行数以上) と、画面上のクリック位置。</summary>
         public event Action<int, Point> RowContextRequested;
-
-        /// <summary>定型文の空きの枠の行がクリックされたとき (登録画面を出すため)。引数は行の位置。</summary>
-        public event Action<int> EmptyRowClicked;
 
         /// <summary>true ならクリック 1 回で、false (既定) ならダブルクリックで RowActivated を出す。</summary>
         public bool InsertOnSingleClick { get; set; }
@@ -538,15 +535,6 @@ namespace Copipe.UI
             {
                 return;
             }
-            // 空きの枠は「貼り付けの操作」の設定によらず、1 回のクリックで登録画面を出す。
-            // 続く 2 回目のクリックは、グループと同じく使わない
-            int emptyIndex = EmptyRowAt(e.Location);
-            if (e.Button == MouseButtons.Left && emptyIndex >= 0)
-            {
-                _groupClickedAt = DateTime.UtcNow;
-                Raise(EmptyRowClicked, emptyIndex);
-                return;
-            }
             // グループは「貼り付けの操作」の設定によらず、1 回のクリックで開く
             if (InsertOnSingleClick || IsGroupAt(e.Location))
             {
@@ -558,12 +546,21 @@ namespace Copipe.UI
             }
         }
 
-        /// <summary>その位置が定型文の空きの枠の行なら、その行の位置。そうでなければ -1。</summary>
-        private int EmptyRowAt(Point location)
+        /// <summary>
+        /// 右クリックした位置の行。定型文の欄では、最後の行より下の空いたところにも空きの枠が並んでいるとみなし、
+        /// その位置の番号を返す (一覧の行数以上になる)。
+        /// </summary>
+        private int ContextRowAt(Point location)
         {
             int index = RowIndexAt(location);
-            PopupRow row = index < 0 ? null : _list.Items[index] as PopupRow;
-            return row != null && row.Kind == PopupRowKind.Empty ? index : -1;
+            int last = _list.Items.Count - 1;
+            // SelectEmptyRows は定型文の欄だけ true。履歴の下の空いたところでは何もしない
+            if (index >= 0 || !SelectEmptyRows || _empty || last < 0 ||
+                !_list.ClientRectangle.Contains(location) || location.Y < _list.GetItemRectangle(last).Bottom)
+            {
+                return index;
+            }
+            return last + (location.Y - _list.GetItemRectangle(last).Top) / _list.ItemHeight;
         }
 
         private bool IsGroupAt(Point location)
@@ -637,13 +634,13 @@ namespace Copipe.UI
             {
                 return;
             }
-            int index = RowIndexAt(e.Location);
+            int index = ContextRowAt(e.Location);
             if (index < 0)
             {
                 return;
             }
-            // どの行のメニューか分かるよう、メニューを出す前に選択状態にする
-            _list.SelectedIndex = index;
+            // どの行のメニューか分かるよう、メニューを出す前に選択状態にする (下の空いたところには選ぶ行が無い)
+            _list.SelectedIndex = index < _list.Items.Count ? index : -1;
             Action<int, Point> handler = RowContextRequested;
             if (handler != null)
             {

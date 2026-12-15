@@ -1367,6 +1367,13 @@ try {
         Check '種類: グループは IsGroup' ($PN::CreateGroup('社外').IsGroup -and -not $PN::CreatePhrase('', 'x', '').IsGroup)
         Check 'グループを作ると空きの枠が 1 つある' ($PN::CreateGroup('社外').Slots.Count -eq 1 -and $null -eq $PN::CreateGroup('社外').Slots[0])
 
+        # 末尾より後ろの枠 (小窓の下の空いたところ) に入れる
+        $far = $PN::CreateGroup('far')
+        Check '枠: 末尾より後ろは空きとして読む (枠は増えない)' ($null -eq $far.SlotAt(5) -and $far.Slots.Count -eq 1)
+        $far.SetSlot(3, $PN::CreatePhrase('', 'd', ''))
+        $far.FitSlots()
+        Check '枠: 末尾より後ろに入れると、間は空きの枠になる' ($far.Slots.Count -eq 5 -and $far.Slots[3].Text -ceq 'd' -and $null -eq $far.Slots[0] -and $null -eq $far.Slots[2] -and $null -eq $far.Slots[4])
+
         # 末尾の空きをちょうど 1 つにそろえる。途中の空きは残す
         $fit = $PN::CreateGroup('fit')
         Set-Slot $fit 0 $PN::CreatePhrase('', 'a', ''); Set-Slot $fit 3 $null
@@ -1666,7 +1673,7 @@ try {
             Check '候補の右クリック: 候補の無い所ではメニューを求めない' ($null -eq $script:candidateMenu)
         } finally { $p.Dispose() }
 
-        # 空きの枠は 1 回のクリックで登録画面 (貼り付けの操作の設定によらない)
+        # 空きの枠と、定型文の欄の下の空いたところは、左クリックでは何もせず、右クリックでその位置のメニューを求める
         $pane = [Activator]::CreateInstance($PP, $F, $null, [object[]]@([System.Drawing.SystemColors]::Window), $null)
         try {
             $pane.Size = New-Object System.Drawing.Size 300, 400
@@ -1678,25 +1685,35 @@ try {
             [void]$PP.GetMethod('SetRows').Invoke($pane, $a)
             $paneList = $PP.GetField('_list', $F).GetValue($pane)
             [void]$paneList.Handle
-            $script:emptyClicked = @(); $script:rowActivated = @()
-            $PP.GetEvent('EmptyRowClicked').AddEventHandler($pane, [Action[int]] { param($i) $script:emptyClicked += $i })
+            $script:rowActivated = @(); $script:contextRows = @()
+            $pane.SelectEmptyRows = $true   # 定型文の欄
+            $PP.GetEvent('RowContextRequested').AddEventHandler($pane, [Action[int, System.Drawing.Point]] { param($i, $s) $script:contextRows += $i })
             $PP.GetEvent('RowActivated').AddEventHandler($pane, [Action[int]] { param($i) $script:rowActivated += $i })
-            $click = $PP.GetMethod('OnListMouseClick', $F)
-            function Send-RowClick([int]$Row) {
-                $r = $paneList.GetItemRectangle($Row)
-                $a = New-Object 'object[]' 2; $a[0] = $paneList; $a[1] = [System.Windows.Forms.MouseEventArgs]::new([System.Windows.Forms.MouseButtons]::Left, 1, 10, ($r.Top + [int]($r.Height / 2)), 0)
-                [void]$click.Invoke($pane, $a)
+            # Row は一覧の行数以上でもよい (下の空いたところの、その行に当たる高さを押す)
+            function Send-RowClick([int]$Row, [string]$Button = 'Left') {
+                $name = if ($Button -eq 'Left') { 'OnListMouseClick' } else { 'OnListMouseUp' }
+                $y = $Row * $paneList.ItemHeight + [int]($paneList.ItemHeight / 2)
+                $a = New-Object 'object[]' 2; $a[0] = $paneList; $a[1] = [System.Windows.Forms.MouseEventArgs]::new([System.Windows.Forms.MouseButtons]$Button, 1, 10, $y, 0)
+                [void]$PP.GetMethod($name, $F).Invoke($pane, $a)
+            }
+            foreach ($single in $false, $true) {
+                $pane.InsertOnSingleClick = $single
+                Send-RowClick 1; Send-RowClick 6
+                Check "空きの枠・下の空いたところ: 左クリックでは何もしない (シングルクリックの設定=$single)" ($script:rowActivated.Count -eq 0 -and $script:contextRows.Count -eq 0) "activated=$($script:rowActivated) context=$($script:contextRows)"
             }
             $pane.InsertOnSingleClick = $false
-            Send-RowClick 1
-            Check '空きの枠: ダブルクリックの設定でも、1 回のクリックで登録画面を求める' ($script:emptyClicked.Count -eq 1 -and $script:emptyClicked[0] -eq 1 -and $script:rowActivated.Count -eq 0) "empty=$($script:emptyClicked) activated=$($script:rowActivated)"
             Send-RowClick 0
-            Check '空きの枠: ダブルクリックの設定では、定型文は 1 回のクリックで使わない' ($script:rowActivated.Count -eq 0 -and $script:emptyClicked.Count -eq 1)
+            Check '定型文の行: ダブルクリックの設定では、1 回のクリックで使わない' ($script:rowActivated.Count -eq 0)
             $pane.InsertOnSingleClick = $true
-            Send-RowClick 1
-            Check '空きの枠: シングルクリックの設定でも登録画面を求める (使うのではない)' ($script:emptyClicked.Count -eq 2 -and $script:rowActivated.Count -eq 0)
             Send-RowClick 0
-            Check '空きの枠: シングルクリックの設定では、定型文は 1 回のクリックで使う' ($script:rowActivated.Count -eq 1 -and $script:rowActivated[0] -eq 0)
+            Check '定型文の行: シングルクリックの設定では、1 回のクリックで使う' ($script:rowActivated.Count -eq 1 -and $script:rowActivated[0] -eq 0)
+            Send-RowClick 1 'Right'
+            Check '右クリック: 空きの枠では、その枠のメニューを求めて選ぶ' (($script:contextRows -join ',') -ceq '1' -and $paneList.SelectedIndex -eq 1) "context=$($script:contextRows)"
+            Send-RowClick 3 'Right'; Send-RowClick 6 'Right'
+            Check '右クリック: 下の空いたところでは、押した位置の番号でメニューを求める (選ぶ行は無い)' (($script:contextRows -join ',') -ceq '1,3,6' -and $paneList.SelectedIndex -eq -1) "context=$($script:contextRows)"
+            $pane.SelectEmptyRows = $false   # 履歴の欄
+            Send-RowClick 6 'Right'
+            Check '右クリック: 履歴の欄の下の空いたところでは、メニューを求めない' ($script:contextRows.Count -eq 3) "context=$($script:contextRows)"
         } finally { $pane.Dispose() }
 
         # F2 (選んでいるものの編集) は、小窓を出している間のキーとして届く
@@ -3108,7 +3125,7 @@ try {
                         Check '定型文: 開き直すと前にいた階層 (社外) から' (Test-Title $labels '定型文 > 社外') "labels=[$labels]"
                         Check '定型文: そこから Esc で一番上に戻る' (Test-Title $topLabels '定型文') "labels=[$topLabels]"
 
-                        # 空きの枠は、貼り付けの操作の設定によらず、1 回のクリックで登録画面を出す。取り消せば何も変わらない
+                        # 空きの枠を左クリックしても、登録画面は出ない (間違って押しやすいため。登録は右クリックのメニューから)
                         function Find-VisibleTitle([string]$Title) {
                             foreach ($h in $W::TopWindows($app.Id)) {
                                 if ($W::IsWindowVisible($h) -and $W::GetText($h) -ceq $Title) { return $h }
@@ -3124,17 +3141,17 @@ try {
                         $pt = Get-ItemCenter $popup 2   # 一番上の 3 番は空き
                         [void]$W::SetCursorPos($pt.X, $pt.Y)
                         $W::LeftClick()
-                        [void](Wait-Pumping { (Find-VisibleTitle '定型文を登録') -ne [IntPtr]::Zero } 3000)
+                        [void](Wait-Pumping { (Find-VisibleTitle '定型文を登録') -ne [IntPtr]::Zero } 1000)
                         $emptyDialog = Find-VisibleTitle '定型文を登録'
                         Invoke-HotkeyRelease
-                        Check '定型文: 空きの枠を 1 回クリックすると「定型文を登録」が出る (ダブルクリックの設定でも)' ($emptyDialog -ne [IntPtr]::Zero)
-                        if ($emptyDialog -ne [IntPtr]::Zero) {
+                        Check '定型文: 空きの枠を左クリックしても「定型文を登録」は出ない' ($emptyDialog -eq [IntPtr]::Zero)
+                        if ($emptyDialog -ne [IntPtr]::Zero) {   # 出てしまったら、続きの検証のために閉じる
                             $cancelButton = @($W::Children($emptyDialog) | Where-Object { $W::GetClass($_) -like '*BUTTON*' -and $W::GetText($_) -ceq 'キャンセル' })
                             if ($cancelButton.Count -gt 0) { [void]$W::PostMessage($cancelButton[0], 0x00F5 <# BM_CLICK #>, [IntPtr]::Zero, [IntPtr]::Zero) }
                             [void](Wait-Pumping { -not $W::IsWindowVisible($emptyDialog) } 3000)
                         }
-                        [void](Wait-Pumping { $W::GetForegroundWindow() -eq $target.Handle } 2000)
-                        Check '定型文: 空きの枠の登録画面を取り消すと、定型文も入力先も変わらない' ([System.IO.File]::ReadAllText($phrasesPath) -ceq $phrasesBefore -and $box.Text -ceq $textBefore -and -not $W::IsWindowVisible($popup)) ("text=[" + $box.Text + "]")
+                        [void](Wait-Pumping { $W::GetForegroundWindow() -eq $target.Handle -and -not $W::IsWindowVisible($popup) } 2000)
+                        Check '定型文: 空きの枠を左クリックしても、定型文も入力先も変わらない' ([System.IO.File]::ReadAllText($phrasesPath) -ceq $phrasesBefore -and $box.Text -ceq $textBefore -and -not $W::IsWindowVisible($popup)) ("text=[" + $box.Text + "]")
 
                         # ---- 定型文: 右クリックのメニューと、登録・編集・削除のダイアログ ----
                         function Find-TopWindow([string]$Title) {

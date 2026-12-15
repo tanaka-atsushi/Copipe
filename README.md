@@ -84,7 +84,8 @@ Drag the popup's edge or corner to resize it (the two sides always share the wid
   hold it over a group for a second to open it.
 - Select a snippet to type it. Select a group to open it (a single click always opens a group, whatever *Paste with* is set to).
   Press the mouse **Back** button over the snippets to go up one level.
-  ↑↓ also stop on empty slots; press Enter on one, or click it once, to add a snippet there.
+  ↑↓ also stop on empty slots; press Enter on one to add a snippet there. With the mouse, right-click it and choose from the menu (a left click does not add anything).
+  You can also right-click the blank area below the last row to add one at that position. The rows in between stay empty.
 - Press **F2** to edit the selected snippet, rename the selected group, or add a snippet to the selected empty slot
   (also works on the selected search suggestion).
 - When you copy text from Outlook or Word, paragraph indents (such as the indent Outlook makes when you type a space at the start of a line)

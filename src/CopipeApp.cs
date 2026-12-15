@@ -96,7 +96,6 @@ namespace Copipe
             _popup.FormClosed += OnPopupClosed;
             _popup.RowActivated += ActivateRow;
             _popup.RowContextRequested += OnRowContextRequested;
-            _popup.EmptyRowClicked += OnEmptyRowClicked;
             _popup.RowDragStarted += OnRowDragStarted;
             _popup.DragOpenRequested += OnDragOpenRequested;
             _popup.LevelClicked += OnLevelClicked;
@@ -700,18 +699,6 @@ namespace Copipe
             {
                 EditSlotLater(_phrasePath.ToArray(), selected);
             }
-        }
-
-        /// <summary>定型文の空きの枠がクリックされたとき。その枠に登録する画面を出す。</summary>
-        private void OnEmptyRowClicked(int index)
-        {
-            PhraseNode group = CurrentPhraseGroup;
-            if (_dialogOpen || RowMenu.IsOpen || _mode != PopupMode.Phrases || index < 0 || index >= group.Slots.Count ||
-                group.Slots[index] != null)
-            {
-                return;
-            }
-            EditSlotLater(_phrasePath.ToArray(), index);
         }
 
         /// <summary>
@@ -1471,11 +1458,6 @@ namespace Copipe
                 ShowHistoryMenu(index, screen);
                 return;
             }
-            PhraseNode group = CurrentPhraseGroup;
-            if (index < 0 || index >= group.Slots.Count)
-            {
-                return;
-            }
             ShowPhraseMenu(_phrasePath.ToArray(), index, screen);
         }
 
@@ -1509,7 +1491,7 @@ namespace Copipe
             string location = SlotLocation(parents, index);
 
             // どの枠の操作かは、メニューを出した時点で決めておく
-            PhraseNode node = group.Slots[index];
+            PhraseNode node = group.SlotAt(index);
             List<string> labels = new List<string>();
             List<Action> actions = new List<Action>();
             if (node == null)
@@ -1616,7 +1598,7 @@ namespace Copipe
         /// </summary>
         private void EditPhrase(PhraseNode group, int index, string location, string newText = null, string newPath = null)
         {
-            PhraseNode node = group.Slots[index];
+            PhraseNode node = group.SlotAt(index);
             bool isNew = (node == null);
             RunPhraseDialog(delegate
             {
@@ -1631,7 +1613,7 @@ namespace Copipe
                     }
                     if (isNew)
                     {
-                        group.Slots[index] = PhraseNode.CreatePhrase(dialog.PhraseTitle, dialog.PhraseText, dialog.PhrasePath);
+                        group.SetSlot(index, PhraseNode.CreatePhrase(dialog.PhraseTitle, dialog.PhraseText, dialog.PhrasePath));
                     }
                     else
                     {
@@ -1647,7 +1629,7 @@ namespace Copipe
         /// <summary>グループの作成 (空きの枠) か名前の変更 (グループの枠)。location はダイアログに出す枠の場所。</summary>
         private void EditGroup(PhraseNode group, int index, string location)
         {
-            PhraseNode node = group.Slots[index];
+            PhraseNode node = group.SlotAt(index);
             bool isNew = (node == null);
             RunPhraseDialog(delegate
             {
@@ -1661,7 +1643,7 @@ namespace Copipe
                     }
                     if (isNew)
                     {
-                        group.Slots[index] = PhraseNode.CreateGroup(dialog.GroupName);
+                        group.SetSlot(index, PhraseNode.CreateGroup(dialog.GroupName));
                     }
                     else
                     {
