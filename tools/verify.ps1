@@ -1617,6 +1617,20 @@ try {
         $d = New-PhraseDialog 'abc' ''
         try { Check '登録画面: 本文だけなら本文を使う (開いた直後は ● を付けない)' (-not $d.PathChosen -and (Get-PhraseField $d '_ok').Enabled -and $d.PhraseText -ceq 'abc' -and (Test-Neutral $d)) } finally { $d.Dispose() }
 
+        # TextBox は CRLF しか改行として表示しないので、本文の欄は改行を CRLF にそろえる (行数も見て、空行が残るか確かめる)
+        $d = New-PhraseDialog "a`nb" ''
+        try {
+            $textBox = Get-PhraseField $d '_textBox'
+            Check '登録画面: 最初から入っている本文の LF だけの改行を CRLF にそろえる' ($d.PhraseText -ceq "a`r`nb")
+            foreach ($code in @(@(13, 10), @(10), @(13), @(11), @(12), @(0x85), @(0x2028), @(0x2029))) {
+                $break = -join ($code | ForEach-Object { [char]$_ })
+                $textBox.Text = "a${break}${break}b"
+                Check "登録画面: 本文の改行を CRLF にそろえ、空行も残す ($(($code | ForEach-Object { 'U+{0:X4}' -f $_ }) -join ' '))" ($textBox.Text -ceq "a`r`n`r`nb" -and $textBox.Lines.Count -eq 3)
+            }
+            $textBox.Text = "a`r`nb`nc`rd"
+            Check '登録画面: 種類の混ざった改行も CRLF にそろえる' ($textBox.Text -ceq "a`r`nb`r`nc`r`nd")
+        } finally { $d.Dispose() }
+
     }
 
     # ==========================================================================
@@ -1878,6 +1892,18 @@ try {
         # PowerShell は .NET の string 引数に $null を渡すと空文字列にしてしまうので、本物の null を渡す
         $e = Get-ThrownException { [void]$W8::SetText($owner, [NullString]::Value) }
         Check '書き込み: null は ArgumentNullException' ($e -is [ArgumentNullException]) (Format-ExceptionText $e)
+
+        # 本文の欄への貼り付け (WM_PASTE)。キーは送らず、欄の WndProc を直接呼ぶ
+        $pasteText = "1 行目`n`n3 行目`r`n4 行目"
+        Set-ClipboardText ($pasteText)
+        $pasteType = [Copipe.UI.HotkeyText].Assembly.GetType('Copipe.UI.IndentPasteTextBox', $true)
+        $pasteBox = [Activator]::CreateInstance($pasteType, $true)
+        try {
+            $pasteBox.Multiline = $true
+            $message = [System.Windows.Forms.Message]::Create($pasteBox.Handle, 0x0302 <# WM_PASTE #>, [IntPtr]::Zero, [IntPtr]::Zero)
+            [void]$pasteType.GetMethod('WndProc', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($pasteBox, [object[]]@($message))
+            Check '貼り付け: 本文の欄に貼り付けると、LF だけの改行も CRLF になる' ($pasteBox.Text -ceq ($pasteText -replace "`r?`n", "`r`n")) ("got=" + $pasteBox.Text.Replace("`r", '<CR>').Replace("`n", '<LF>'))
+        } finally { $pasteBox.Dispose() }
     }
 
     # ==========================================================================
