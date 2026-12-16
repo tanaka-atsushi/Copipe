@@ -27,6 +27,8 @@ namespace Copipe.UI
         private readonly Panel _pathFrame;
         private readonly Font _markFont;
         private Side _side;
+        // 表示したときの大きさ。閉じるときに違っていれば、大きさを変えたことにする
+        private Size _shownSize;
 
         // 使う側の目印の色 (● と欄の枠)
         private static readonly Color ChosenColor = Color.FromArgb(0xE0, 0x20, 0x20);
@@ -41,9 +43,11 @@ namespace Copipe.UI
         private PhraseDialog(string caption, string location, bool isGroup, string first, string second, string path)
         {
             Text = caption;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            // 定型文の画面は、長い本文を書けるように大きさを変えられる。グループの画面は名前だけなので固定
+            FormBorderStyle = isGroup ? FormBorderStyle.FixedDialog : FormBorderStyle.Sizable;
             MinimizeBox = false;
-            MaximizeBox = false;
+            MaximizeBox = !isGroup;
+            ShowIcon = false;
             ShowInTaskbar = false;
             TopMost = true;
             Font = SystemFonts.MessageBoxFont;
@@ -160,13 +164,73 @@ namespace Copipe.UI
             ClientSize = new Size(Scaled(460), y + Scaled(46));
             AcceptButton = _ok;
             CancelButton = cancel;
+            if (!isGroup)
+            {
+                MinimumSize = Size;
+                AnchorForResize();
+            }
 
             // マウスカーソルのあるモニターの真ん中に出す (小窓を出していた画面)
             StartPosition = FormStartPosition.Manual;
-            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
-            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+            CenterOnScreen();
 
             UpdateState();
+        }
+
+        /// <summary>
+        /// 表示している間に変えられた大きさ (96 DPI)。閉じるときに決まり、変えていなければ Empty。
+        /// 最大化したまま閉じたときは、最大化する前の大きさで決める。
+        /// </summary>
+        public Size ResizedTo { get; private set; }
+
+        /// <summary>
+        /// 前に変えた大きさ (96 DPI) に戻して、画面の真ん中に置き直す。表示する前に呼ぶ。
+        /// 画面に収まらない分は縮め、中身が入る大きさ (MinimumSize) より小さくはしない。
+        /// </summary>
+        public void RestoreSize(Size size)
+        {
+            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Size = new Size(Math.Max(MinimumSize.Width, Math.Min(Scaled(size.Width), area.Width)),
+                            Math.Max(MinimumSize.Height, Math.Min(Scaled(size.Height), area.Height)));
+            CenterOnScreen();
+        }
+
+        private void CenterOnScreen()
+        {
+            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            _shownSize = Size;
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            Size size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
+            ResizedTo = size == _shownSize ? Size.Empty : new Size(Unscaled(size.Width), Unscaled(size.Height));
+        }
+
+        /// <summary>
+        /// 大きさを変えたとき、本文の欄を縦横に伸ばし、ほかの欄と説明は横に伸ばす。本文より下のものは下端に、
+        /// ボタンは右端に付いていく。余白は今の大きさから決まるので、ClientSize を決めた後に呼ぶ。
+        /// </summary>
+        private void AnchorForResize()
+        {
+            const AnchorStyles Wide = AnchorStyles.Left | AnchorStyles.Right;
+            foreach (Control control in Controls)
+            {
+                AnchorStyles vertical = control.Top > _textFrame.Top ? AnchorStyles.Bottom : AnchorStyles.Top;
+                AnchorStyles horizontal = control is Button ? AnchorStyles.Right
+                    : control == _textMark || control == _pathMark ? AnchorStyles.Left : Wide;
+                control.Anchor = vertical | horizontal;
+            }
+            _textFrame.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | Wide;
+            _textBox.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | Wide;
+            _pathBox.Anchor = AnchorStyles.Top | Wide;
         }
 
         /// <summary>定型文の登録・編集のダイアログ。</summary>
@@ -500,6 +564,11 @@ namespace Copipe.UI
         private int Scaled(int value)
         {
             return (int)Math.Round(value * DeviceDpi / 96.0);
+        }
+
+        private int Unscaled(int value)
+        {
+            return (int)Math.Round(value * 96.0 / DeviceDpi);
         }
     }
 }

@@ -94,6 +94,7 @@ Drag the popup's edge or corner to resize it (the two sides always share the wid
 - A snippet uses either its text or a file, folder or URI. When the dialog opens, neither is marked.
   The box you put the cursor in gets a red **●** and a red frame; the other is grayed out (**○**) and is not saved.
   You can still click in the gray one to switch to it.
+  Resize or maximize the dialog to get a larger text box. Copipe remembers the size you drag it to.
 - **Edit in bulk...** (in the right-click menu, the tray menu and Settings) opens an editor laid out like the popup:
   groups on the left, the slots of the chosen group in the middle, and the chosen slot on the right.
   Pick a type (type text / open a file, folder or URL / group) and fill in the field for it; typing in an empty slot adds a snippet.

@@ -1602,7 +1602,19 @@ namespace Copipe
                     isNew ? string.Empty : node.Title, isNew ? (newText ?? string.Empty) : node.Text,
                     isNew ? (newPath ?? string.Empty) : node.Path))
                 {
-                    if (dialog.ShowDialog(_dialogOwner) != DialogResult.OK)
+                    if (_settings.PhraseDialogWidth > 0)
+                    {
+                        dialog.RestoreSize(new Size(_settings.PhraseDialogWidth, _settings.PhraseDialogHeight));
+                    }
+                    DialogResult result = dialog.ShowDialog(_dialogOwner);
+                    // 変えた大きさは、取り消したときも覚える (定型文の中身とは関係ないため)
+                    if (!dialog.ResizedTo.IsEmpty)
+                    {
+                        _settings.PhraseDialogWidth = dialog.ResizedTo.Width;
+                        _settings.PhraseDialogHeight = dialog.ResizedTo.Height;
+                        SaveSettings();
+                    }
+                    if (result != DialogResult.OK)
                     {
                         return;
                     }

@@ -897,6 +897,21 @@ try {
             Check "保持数: 使えない値 '$bad' は既定 (10) に戻す" ($S::Load($path).HistoryCount -eq 10) "got=$($S::Load($path).HistoryCount)"
         }
 
+        # 定型文の登録・編集の画面の大きさ (PhraseDialogWidth / PhraseDialogHeight)。小窓の大きさと同じ決まり
+        $none = $S::Load((Join-Path $settingsDir 'none.ini'))
+        Check '登録画面の大きさ: ファイルが無ければ 0 (元の大きさ)' ($none.PhraseDialogWidth -eq 0 -and $none.PhraseDialogHeight -eq 0)
+        Set-Content -LiteralPath $path -Value "PhraseDialogWidth=700`r`nPhraseDialogHeight=600" -Encoding UTF8
+        $sized = $S::Load($path)
+        Check '登録画面の大きさ: 幅と高さの行を読め、小窓の大きさには影響しない' ($sized.PhraseDialogWidth -eq 700 -and $sized.PhraseDialogHeight -eq 600 -and $sized.PopupWidth -eq 0) "got=$($sized.PhraseDialogWidth)x$($sized.PhraseDialogHeight)"
+        $sized.Save($path)
+        $sized = $S::Load($path)
+        Check '登録画面の大きさ: 保存し直しても残る' ($sized.PhraseDialogWidth -eq 700 -and $sized.PhraseDialogHeight -eq 600) "got=$($sized.PhraseDialogWidth)x$($sized.PhraseDialogHeight)"
+        foreach ($bad in "PhraseDialogWidth=700`r`nPhraseDialogHeight=99", "PhraseDialogWidth=10001`r`nPhraseDialogHeight=600", "PhraseDialogWidth=abc`r`nPhraseDialogHeight=600", "PhraseDialogWidth=700") {
+            Set-Content -LiteralPath $path -Value $bad -Encoding UTF8
+            $b = $S::Load($path)
+            Check "登録画面の大きさ: '$($bad -replace "`r`n", ' ')' は 0 に戻す" ($b.PhraseDialogWidth -eq 0 -and $b.PhraseDialogHeight -eq 0) "got=$($b.PhraseDialogWidth)x$($b.PhraseDialogHeight)"
+        }
+
         # 小窓の大きさ (PopupWidth / PopupHeight)。0 は行数に合わせる。範囲外・読めない・片方だけなら 0
         $none = $S::Load((Join-Path $settingsDir 'none.ini'))
         Check '小窓の大きさ: ファイルが無ければ 0 (行数に合わせる)' ($none.PopupWidth -eq 0 -and $none.PopupHeight -eq 0)
@@ -1635,6 +1650,51 @@ try {
             Check '登録画面: 種類の混ざった改行も CRLF にそろえる' ($textBox.Text -ceq "a`r`nb`r`nc`r`nd")
         } finally { $d.Dispose() }
 
+        # 大きさを変える。画面の外に出し、マウスを使わずに Size を変える
+        function Show-OffScreen($d) {
+            $d.StartPosition = 'Manual'
+            $d.Location = New-Object System.Drawing.Point -4000, 100
+            $d.Show()
+            [System.Windows.Forms.Application]::DoEvents()
+        }
+        $d = New-PhraseDialog 'abc' ''
+        try {
+            Show-OffScreen $d
+            $start = $d.Size
+            $text0 = (Get-PhraseField $d '_textFrame').Size
+            $ok0 = (Get-PhraseField $d '_ok').Location
+            $path0 = (Get-PhraseField $d '_pathFrame').Bounds
+            $d.Size = New-Object System.Drawing.Size ($start.Width + 100), ($start.Height + 80)
+            $text1 = (Get-PhraseField $d '_textFrame').Size
+            $ok1 = (Get-PhraseField $d '_ok').Location
+            $path1 = (Get-PhraseField $d '_pathFrame').Bounds
+            Check '登録画面: 広げると本文の欄が縦横に伸びる' ($text1.Width -eq $text0.Width + 100 -and $text1.Height -eq $text0.Height + 80) "before=$text0 after=$text1"
+            Check '登録画面: 広げるとパスの欄は横に伸びて下に動き、OK は右下に付いていく' ($path1.Width -eq $path0.Width + 100 -and $path1.Height -eq $path0.Height -and $path1.Y -eq $path0.Y + 80 -and $ok1.X -eq $ok0.X + 100 -and $ok1.Y -eq $ok0.Y + 80) "path=$path1 ok=$ok1"
+            $resized = $d.Size
+            $d.Close()
+            $scale = $d.DeviceDpi / 96.0
+            Check '登録画面: 変えた大きさを閉じるときに知らせる (96 DPI)' ([math]::Abs($d.ResizedTo.Width - $resized.Width / $scale) -le 1 -and [math]::Abs($d.ResizedTo.Height - $resized.Height / $scale) -le 1) "got=$($d.ResizedTo)"
+            $remembered = $d.ResizedTo
+        } finally { $d.Dispose() }
+        $d = New-PhraseDialog '' ''
+        try {
+            $d.RestoreSize($remembered)
+            Show-OffScreen $d
+            Check '登録画面: 次に開くと、覚えた大きさになる' ([math]::Abs($d.Width - $resized.Width) -le 2 -and [math]::Abs($d.Height - $resized.Height) -le 2) "want=$resized got=$($d.Size)"
+            $d.Close()
+            Check '登録画面: 大きさを変えずに閉じたら、変えていないことにする' $d.ResizedTo.IsEmpty "got=$($d.ResizedTo)"
+        } finally { $d.Dispose() }
+        $d = New-PhraseDialog '' ''
+        try {
+            $d.RestoreSize((New-Object System.Drawing.Size 100, 100))
+            Check '登録画面: 覚えた大きさが小さすぎても、中身が入る大きさより小さくしない' ($d.Size -eq $d.MinimumSize) "got=$($d.Size) min=$($d.MinimumSize)"
+            $d.RestoreSize((New-Object System.Drawing.Size 10000, 10000))
+            $area = [System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position).WorkingArea
+            Check '登録画面: 覚えた大きさが画面より大きければ、画面に収める' ($d.Width -le [math]::Max($area.Width, $d.MinimumSize.Width) -and $d.Height -le [math]::Max($area.Height, $d.MinimumSize.Height)) "got=$($d.Size) area=$area"
+        } finally { $d.Dispose() }
+        $d = $PD.GetMethod('ForGroup', $F).Invoke($null, [object[]]@('t', 'loc', 'name'))
+        try { Check '登録画面: グループの画面は大きさを変えられない' ($d.FormBorderStyle -eq 'FixedDialog' -and -not $d.MaximizeBox) } finally { $d.Dispose() }
+
     }
 
     # ==========================================================================
@@ -2041,6 +2101,8 @@ try {
             $settings.HistoryCount = [Copipe.Services.ClipboardHistory]::DefaultItems
             $settings.PopupWidth = 0
             $settings.PopupHeight = 0
+            $settings.PhraseDialogWidth = 0
+            $settings.PhraseDialogHeight = 0
             $settings.Save([Copipe.Services.Settings]::DefaultPath)
             $script:hotkeyKeys = $Keys
             $script:hotkeyName = [Copipe.UI.HotkeyText]::Display($Keys)

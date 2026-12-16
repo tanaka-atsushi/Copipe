@@ -47,8 +47,10 @@ namespace Copipe.Services
         private const string HistoryCountName = "HistoryCount";
         private const string PopupWidthName = "PopupWidth";
         private const string PopupHeightName = "PopupHeight";
+        private const string PhraseDialogWidthName = "PhraseDialogWidth";
+        private const string PhraseDialogHeightName = "PhraseDialogHeight";
 
-        /// <summary>小窓の大きさとして読む値の範囲 (96 DPI)。外れた値は 0 (行数に合わせる) にする。</summary>
+        /// <summary>小窓・定型文の画面の大きさとして読む値の範囲 (96 DPI)。外れた値は 0 (変えていない) にする。</summary>
         private const int MinPopupSide = 100;
         private const int MaxPopupSide = 10000;
 
@@ -70,6 +72,10 @@ namespace Copipe.Services
         /// <summary>端をつかんで変えた小窓の幅・高さ (96 DPI)。0 なら行数に合わせる (変えていない)。</summary>
         public int PopupWidth { get; set; }
         public int PopupHeight { get; set; }
+
+        /// <summary>端をつかんで変えた、定型文の登録・編集の画面の幅・高さ (96 DPI)。0 なら元の大きさ (変えていない)。</summary>
+        public int PhraseDialogWidth { get; set; }
+        public int PhraseDialogHeight { get; set; }
 
         /// <summary>ホットキーで小窓を出す方法 (押している間だけ / 押したら出したまま)。</summary>
         public HotkeyStyle HotkeyStyle { get; set; }
@@ -185,6 +191,14 @@ namespace Copipe.Services
                     {
                         settings.PopupHeight = ParseSide(value);
                     }
+                    else if (string.Equals(name, PhraseDialogWidthName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings.PhraseDialogWidth = ParseSide(value);
+                    }
+                    else if (string.Equals(name, PhraseDialogHeightName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings.PhraseDialogHeight = ParseSide(value);
+                    }
                     else if (string.Equals(name, InsertClickName, StringComparison.OrdinalIgnoreCase))
                     {
                         // 名前だけを受け付ける (Enum.Parse だと "1" のような数字まで読めてしまう)
@@ -208,6 +222,11 @@ namespace Copipe.Services
                 {
                     settings.PopupWidth = 0;
                     settings.PopupHeight = 0;
+                }
+                if (settings.PhraseDialogWidth == 0 || settings.PhraseDialogHeight == 0)
+                {
+                    settings.PhraseDialogWidth = 0;
+                    settings.PhraseDialogHeight = 0;
                 }
             }
             catch (Exception)
@@ -267,6 +286,12 @@ namespace Copipe.Services
                 CultureInfo.InvariantCulture, "{0}={1}", PopupWidthName, PopupWidth));
             sb.AppendLine(string.Format(
                 CultureInfo.InvariantCulture, "{0}={1}", PopupHeightName, PopupHeight));
+            sb.AppendLine(Lang.T("# PhraseDialogWidth / PhraseDialogHeight: 定型文の登録・編集の画面の端をつかんで変えた大きさ (拡大率 100% のときのピクセル)。0 なら元の大きさ",
+                                 "# PhraseDialogWidth / PhraseDialogHeight: snippet dialog size set by dragging its edges (pixels at 100% scaling). 0 = default size"));
+            sb.AppendLine(string.Format(
+                CultureInfo.InvariantCulture, "{0}={1}", PhraseDialogWidthName, PhraseDialogWidth));
+            sb.AppendLine(string.Format(
+                CultureInfo.InvariantCulture, "{0}={1}", PhraseDialogHeightName, PhraseDialogHeight));
 
             // 日本語のコメントが化けないよう BOM 付きの UTF-8 で書く
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));

@@ -11,7 +11,7 @@
     設定画面で撮る状態: 開いた直後・小窓の出し方を「押したら出したまま」にしたとき・CapsLock・半角/全角・英数 (どちらも使えないキー)・数字キー・モードキーの 半角/全角・
     モードキーをホットキーと同じキーにしたとき (どれも、赤字の説明が出る状態)
     定型文・グループのダイアログは、空のときと、長めの場所・表示名・本文・パスが入っているとき
-    (定型文は、本文だけ・パスだけ・両方 (赤字の説明) のとき)
+    (定型文は、本文だけ・パスだけ・両方 (赤字の説明) のときと、大きさを変えたとき)
 
     使い方:  tools\Shoot-Dialogs.ps1                   bin\Copipe.exe を撮り、%TEMP%\CopipeShots に保存
              tools\Shoot-Dialogs.ps1 -OutDir <フォルダー>
@@ -174,6 +174,9 @@ foreach ($langName in 'Japanese', 'English') {
     Save-Shot ($forPhrase.Invoke($null, [object[]]@($(if ($ja) { '定型文を編集' } else { 'Edit snippet' }), $deep, $title, $text, $path))) "$langName-phrase-edit-both-typed" $typeText
     Save-Shot ($forPhrase.Invoke($null, [object[]]@($(if ($ja) { '定型文を編集' } else { 'Edit snippet' }), $deep, $title, $text, ''))) "$langName-phrase-edit-text" $null
     Save-Shot ($forPhrase.Invoke($null, [object[]]@($(if ($ja) { '定型文を編集' } else { 'Edit snippet' }), $deep, $title, '', $path))) "$langName-phrase-edit-path" $null
+    # 大きさを変えた状態 (本文の欄が縦横に伸び、パスの欄・ボタンが下と右に付いていく)
+    $enlarge = { param($dlg) $dlg.Size = New-Object System.Drawing.Size ([int]($dlg.Width * 1.6)), ([int]($dlg.Height * 1.5)); [System.Windows.Forms.Application]::DoEvents() }
+    Save-Shot ($forPhrase.Invoke($null, [object[]]@($(if ($ja) { '定型文を編集' } else { 'Edit snippet' }), $deep, $title, $text, $path))) "$langName-phrase-edit-resized" $enlarge
     # 新しく作る画面で、パスの欄に入力カーソルを入れた状態 (パスに ● が付き、本文が灰色になる)
     $enterPath = { param($dlg) [void]$PD.GetMethod('OnFieldEnter', $F).Invoke($dlg, [object[]]@($true)); [System.Windows.Forms.Application]::DoEvents() }
     Save-Shot ($forPhrase.Invoke($null, [object[]]@($(if ($ja) { '定型文を登録' } else { 'New snippet' }), $first, '', '', ''))) "$langName-phrase-new-path-focused" $enterPath

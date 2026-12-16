@@ -159,7 +159,7 @@ namespace Copipe.UI
             Controls.Add(_historyCount);
 
             Label historyUnit = new Label();
-            historyUnit.Text = Lang.T("件 (ピン止めは数えない)", "items (pinned not counted)");
+            historyUnit.Text = Lang.T("件 (ピン止めは数えない)", "items (excl. pinned)");
             historyUnit.AutoSize = true;
             historyUnit.Location = new Point(Scaled(206), Scaled(326));
             Controls.Add(historyUnit);
