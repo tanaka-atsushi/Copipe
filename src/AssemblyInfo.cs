@@ -3,6 +3,6 @@
 // バージョンはここで上げる (About に出す。エクスプローラーのファイルのプロパティにも出る)
 [assembly: AssemblyTitle("Copipe")]
 [assembly: AssemblyProduct("Copipe")]
-[assembly: AssemblyVersion("1.1.21.0")]
-[assembly: AssemblyFileVersion("1.1.21.0")]
-[assembly: AssemblyInformationalVersion("1.1.21")]
+[assembly: AssemblyVersion("1.1.22.0")]
+[assembly: AssemblyFileVersion("1.1.22.0")]
+[assembly: AssemblyInformationalVersion("1.1.22")]

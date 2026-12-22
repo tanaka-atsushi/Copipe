@@ -1868,6 +1868,8 @@ namespace Copipe
                     InsertClick chosenClick;
                     UiLanguage chosenLanguage;
                     int chosenHistoryCount;
+                    bool startup = Startup.IsEnabled(Application.ExecutablePath);
+                    bool chosenStartup;
                     using (SettingsDialog dialog = new SettingsDialog(
                         _settings.Hotkey, _settings.HotkeyStyle, _settings.ModeKey, _settings.InsertClick,
                         _settings.Language))
@@ -1875,6 +1877,7 @@ namespace Copipe
                         // 設定画面の「まとめて編集...」。設定画面を持ち主にして、その上に出す
                         dialog.BulkEditRequested += OpenBulkEditor;
                         dialog.HistoryCount = _settings.HistoryCount;
+                        dialog.StartWithWindows = startup;
                         if (dialog.ShowDialog() != DialogResult.OK)
                         {
                             RestoreHotkey();
@@ -1886,6 +1889,7 @@ namespace Copipe
                         chosenClick = dialog.SelectedInsertClick;
                         chosenLanguage = dialog.SelectedLanguage;
                         chosenHistoryCount = dialog.HistoryCount;
+                        chosenStartup = dialog.StartWithWindows;
                     }
 
                     if (chosenHotkey == _settings.Hotkey || _hotkey.TryRegister(chosenHotkey))
@@ -1895,6 +1899,11 @@ namespace Copipe
                             RestoreHotkey();
                         }
                         ApplySettings(chosenHotkey, chosenStyle, chosenModeKey, chosenClick, chosenLanguage, chosenHistoryCount);
+                        // 変えたときだけ書く (別の場所の Copipe の登録を、知らないうちに消さないように)
+                        if (chosenStartup != startup)
+                        {
+                            ApplyStartup(chosenStartup);
+                        }
                         finished = true;
                     }
                     else
@@ -1941,6 +1950,21 @@ namespace Copipe
             _popup.InsertOnSingleClick = (insertClick == InsertClick.Single);
             SaveSettings();
             UpdateLabels();
+        }
+
+        private static void ApplyStartup(bool enabled)
+        {
+            try
+            {
+                Startup.SetEnabled(Application.ExecutablePath, enabled);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    Lang.T("Windows の起動時に起動する設定を変えられませんでした。\n\n",
+                           "Could not change the setting to start with Windows.\n\n") + ex.Message,
+                    "Copipe", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         /// <summary>設定にあるホットキーで登録し直す (設定画面のために解除していたものを戻す)。</summary>

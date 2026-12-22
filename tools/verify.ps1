@@ -1198,6 +1198,73 @@ try {
     }
 
     # ==========================================================================
+    Section '検証 3c: スタートアップへの登録 (Startup)' {
+    # ==========================================================================
+        # 設定画面のチェックは、開く前に入れた値を出し、選ばれた値を返す
+        $F = [Reflection.BindingFlags]'Public,NonPublic,Instance'
+        $asm = [Copipe.UI.HotkeyText].Assembly
+        $DT = $asm.GetType('Copipe.UI.SettingsDialog', $true)
+        $d = [Activator]::CreateInstance($DT, $F, $null, [object[]]@([System.Windows.Forms.Keys]::Pause, [Copipe.Services.HotkeyStyle]::Hold,
+                 [System.Windows.Forms.Keys]::Tab, [Copipe.Services.InsertClick]::Double, [Copipe.UiLanguage]::Auto), $null)
+        try {
+            $box = $DT.GetField('_startWithWindows', $F).GetValue($d)
+            Check 'スタートアップ: 設定画面のチェックは既定でオフ' (-not $box.Checked -and -not $d.StartWithWindows)
+            $d.StartWithWindows = $true
+            Check 'スタートアップ: 今の値を入れるとチェックが付く' $box.Checked
+            $box.Checked = $false
+            Check 'スタートアップ: チェックを外すとオフを返す' (-not $d.StartWithWindows)
+        } finally { $d.Dispose() }
+
+        # レジストリの値の名前を検証用に変えて、利用者の本物の登録 (Copipe) には触らない
+        $ST = $asm.GetType('Copipe.Services.Startup', $true)
+        $nameField = $ST.GetField('ValueName', [Reflection.BindingFlags]'NonPublic,Static')
+        $savedName = $nameField.GetValue($null)
+        Check 'スタートアップ: 値の名前は Copipe (installer\Copipe.iss と同じ)' ($savedName -ceq 'Copipe') "name=$savedName"
+        $testName = 'CopipeVerify'
+        $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        $approvedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+        function Get-StartupValue([string]$Key, [string]$Name) {
+            $item = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+            if ($item) { return $item.GetValue($Name) }
+        }
+        function Test-Startup([string]$Path) { return $ST.GetMethod('IsEnabled').Invoke($null, [object[]]@($Path)) }
+        function Set-Startup([string]$Path, [bool]$On) { [void]$ST.GetMethod('SetEnabled').Invoke($null, [object[]]@($Path, $On)) }
+        $mine = 'C:\Copipe Verify\Copipe.exe'
+        $other = 'C:\Copipe Verify Other\Copipe.exe'
+        $userBefore = Get-StartupValue $runKey $savedName
+        try {
+            $nameField.SetValue($null, $testName)
+            Remove-ItemProperty -LiteralPath $runKey -Name $testName -ErrorAction SilentlyContinue
+            Check 'スタートアップ: 登録が無ければオフ' (-not (Test-Startup $mine))
+            Set-Startup $mine $false
+            Check 'スタートアップ: 登録が無いときに消しても失敗しない' (-not (Test-Startup $mine))
+            Set-Startup $mine $true
+            $value = Get-StartupValue $runKey $testName
+            Check 'スタートアップ: 登録すると、空白入りのパスを引用符で囲んで書く' ($value -ceq ('"' + $mine + '"')) "value=$value"
+            Check 'スタートアップ: 登録するとオンになる' (Test-Startup $mine)
+            Check 'スタートアップ: 大文字・小文字が違っても同じ exe とみなす' (Test-Startup $mine.ToUpperInvariant())
+            Check 'スタートアップ: 別の場所の exe から見るとオフ' (-not (Test-Startup $other))
+            # Windows の設定・タスクマネージャーでオフにした印 (先頭のバイトが奇数)。偶数ならオン
+            if (-not (Test-Path -LiteralPath $approvedKey)) { New-Item -Path $approvedKey -Force | Out-Null }
+            New-ItemProperty -LiteralPath $approvedKey -Name $testName -PropertyType Binary -Value ([byte[]](2,0,0,0,0,0,0,0,0,0,0,0)) -Force | Out-Null
+            Check 'スタートアップ: Windows の側でオンの印ならオン' (Test-Startup $mine)
+            New-ItemProperty -LiteralPath $approvedKey -Name $testName -PropertyType Binary -Value ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) -Force | Out-Null
+            Check 'スタートアップ: Windows の側でオフにされているとオフ' (-not (Test-Startup $mine))
+            Set-Startup $mine $true
+            Check 'スタートアップ: 登録し直すと、オフの印も消えてオンに戻る' ((Test-Startup $mine) -and $null -eq (Get-StartupValue $approvedKey $testName))
+            Set-Startup $other $true
+            Check 'スタートアップ: 別の場所の exe で登録すると置き換わる' ((Test-Startup $other) -and -not (Test-Startup $mine))
+            Set-Startup $other $false
+            Check 'スタートアップ: 解除すると値が消える' ($null -eq (Get-StartupValue $runKey $testName))
+        } finally {
+            $nameField.SetValue($null, $savedName)
+            Remove-ItemProperty -LiteralPath $runKey -Name $testName -ErrorAction SilentlyContinue
+            Remove-ItemProperty -LiteralPath $approvedKey -Name $testName -ErrorAction SilentlyContinue
+        }
+        Check 'スタートアップ: 利用者の登録は変わっていない' ((Get-StartupValue $runKey $savedName) -ceq $userBefore)
+    }
+
+    # ==========================================================================
     Section '検証 4: クリップボードの履歴 (ClipboardHistory)' {
     # ==========================================================================
         $H = [Copipe.Services.ClipboardHistory]

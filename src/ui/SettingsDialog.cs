@@ -6,7 +6,7 @@ using Copipe.Services;
 namespace Copipe.UI
 {
     /// <summary>
-    /// 設定画面。ホットキー・小窓の出し方・モードキー・貼り付けの操作・履歴の件数を変える。
+    /// 設定画面。ホットキー・小窓の出し方・モードキー・貼り付けの操作・履歴の件数・スタートアップへの登録などを変える。
     /// キーは押されたキーをその場で取り込む。表示している間、呼び出し側は今のホットキーを
     /// 解除しておくこと (解除しないと、今のキーを押してもここには届かない)。
     /// </summary>
@@ -34,6 +34,7 @@ namespace Copipe.UI
         private readonly RadioButton _singleClick;
         private readonly ComboBox _language;
         private readonly NumericUpDown _historyCount;
+        private readonly CheckBox _startWithWindows;
         private readonly Button _ok;
         private Keys _selected;
         private Keys _selectedModeKey;
@@ -57,7 +58,7 @@ namespace Copipe.UI
             KeyPreview = true;
             Font = SystemFonts.MessageBoxFont;
             BackColor = SystemColors.Window;
-            ClientSize = new Size(Scaled(380), Scaled(500));
+            ClientSize = new Size(Scaled(380), Scaled(534));
 
             Label hotkeyLabel = new Label();
             hotkeyLabel.Text = Lang.T("ホットキー (小窓を出すキー)", "Hotkey (shows the popup)");
@@ -179,17 +180,25 @@ namespace Copipe.UI
             _language.Bounds = new Rectangle(Scaled(120), Scaled(360), Scaled(244), Scaled(24));
             Controls.Add(_language);
 
+            // スタートアップへの登録。値は StartWithWindows で入れる・読む
+            _startWithWindows = new CheckBox();
+            _startWithWindows.Name = "startupBox";
+            _startWithWindows.Text = Lang.T("Windows の起動時に Copipe を起動する", "Start Copipe when Windows starts");
+            _startWithWindows.AutoSize = true;
+            _startWithWindows.Location = new Point(Scaled(18), Scaled(398));
+            Controls.Add(_startWithWindows);
+
             Label phrasesLabel = new Label();
             phrasesLabel.Text = Lang.T("定型文", "Snippets");
             phrasesLabel.AutoSize = true;
-            phrasesLabel.Location = new Point(Scaled(16), Scaled(404));
+            phrasesLabel.Location = new Point(Scaled(16), Scaled(438));
             Controls.Add(phrasesLabel);
 
             // 定型文の一括登録・一括編集の画面を開く (開くのは CopipeApp。BulkEditRequested で頼む)
             Button bulk = new Button();
             bulk.Name = "bulkEditButton";
             bulk.Text = Lang.T("まとめて編集...", "Edit in bulk...");
-            bulk.Bounds = new Rectangle(Scaled(120), Scaled(398), Scaled(160), Scaled(30));
+            bulk.Bounds = new Rectangle(Scaled(120), Scaled(432), Scaled(160), Scaled(30));
             bulk.Click += delegate
             {
                 Action<IWin32Window> handler = BulkEditRequested;
@@ -204,7 +213,7 @@ namespace Copipe.UI
             Button about = new Button();
             about.Name = "aboutButton";
             about.Text = "About...";
-            about.Bounds = new Rectangle(Scaled(16), Scaled(450), Scaled(84), Scaled(30));
+            about.Bounds = new Rectangle(Scaled(16), Scaled(484), Scaled(84), Scaled(30));
             about.Click += delegate
             {
                 using (AboutDialog dialog = new AboutDialog())
@@ -217,13 +226,13 @@ namespace Copipe.UI
             _ok = new Button();
             _ok.Text = "OK";
             _ok.DialogResult = DialogResult.OK;
-            _ok.Bounds = new Rectangle(Scaled(188), Scaled(450), Scaled(84), Scaled(30));
+            _ok.Bounds = new Rectangle(Scaled(188), Scaled(484), Scaled(84), Scaled(30));
             Controls.Add(_ok);
 
             Button cancel = new Button();
             cancel.Text = Lang.T("キャンセル", "Cancel");
             cancel.DialogResult = DialogResult.Cancel;
-            cancel.Bounds = new Rectangle(Scaled(280), Scaled(450), Scaled(84), Scaled(30));
+            cancel.Bounds = new Rectangle(Scaled(280), Scaled(484), Scaled(84), Scaled(30));
             Controls.Add(cancel);
 
             AcceptButton = _ok;
@@ -264,6 +273,13 @@ namespace Copipe.UI
         {
             get { return (int)_historyCount.Value; }
             set { _historyCount.Value = Math.Max(ClipboardHistory.MinItems, Math.Min(ClipboardHistory.MaxItems, value)); }
+        }
+
+        /// <summary>Windows の起動時に起動するか。開く前に今の値を入れ、OK で閉じたら選ばれた値を読む。</summary>
+        public bool StartWithWindows
+        {
+            get { return _startWithWindows.Checked; }
+            set { _startWithWindows.Checked = value; }
         }
 
         /// <summary>OK で閉じたときに選ばれた言語。</summary>

@@ -118,6 +118,7 @@ Settings opens automatically the first time you start Copipe.
 | **Mode key** | Switches the active side (history / snippets) while the popup is open (Tab by default). |
 | **Paste with** | Double-click (default) or single-click. |
 | **Language** | Auto (follow Windows), English or Japanese. |
+| **Start Copipe when Windows starts** | Starts Copipe automatically when you sign in (off by default). You can also turn it off in Windows under *Settings → Apps → Startup*. |
 
 Good to know:
 
@@ -141,7 +142,7 @@ Everything is stored in `%LOCALAPPDATA%\Copipe`:
 Nothing is sent anywhere. Copipe makes no network connections.
 
 **Uninstalling:** If you used the installer, uninstall Copipe from *Settings → Apps → Installed apps*. It asks whether to delete your data as well.
-For the portable version, exit Copipe and delete the files.
+For the portable version, turn off *Start Copipe when Windows starts* if you use it, exit Copipe and delete the files. If you move the `.exe`, turn the option on again from the new location.
 
 ## Support
 

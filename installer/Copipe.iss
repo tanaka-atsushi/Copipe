@@ -117,12 +117,27 @@ begin
   Result := '';
 end;
 
+// 設定画面で登録したスタートアップ (src\services\Startup.cs) を消す。
+// 別の場所の Copipe (ポータブル版など) の登録なら残す
+procedure RemoveStartup;
+var
+  Command: String;
+begin
+  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Copipe', Command) and
+     (CompareText(Command, '"' + ExpandConstant('{app}\Copipe.exe') + '"') = 0) then
+  begin
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Copipe');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'Copipe');
+  end;
+end;
+
 // アンインストールの最後に、設定・履歴・定型文を消すか聞く。
 // 既定のボタンは「いいえ」。サイレント (/SUPPRESSMSGBOXES) のときも「いいえ」として、消さない
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
 begin
+  if CurUninstallStep = usUninstall then RemoveStartup;
   if CurUninstallStep <> usPostUninstall then Exit;
   DataDir := ExpandConstant('{localappdata}\Copipe');
   if not DirExists(DataDir) then Exit;

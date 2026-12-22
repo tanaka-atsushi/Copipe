@@ -38,6 +38,7 @@ Inno Setup 7 または 6 が要る (`winget install JRSoftware.InnoSetup --scope
   ほかの場所から起動した Copipe (`bin\Copipe.exe` など) も終わる
 - 設定・履歴・定型文 (`%LOCALAPPDATA%\Copipe`) は、アンインストールの最後に消すかどうかを聞く。
   既定のボタンは「いいえ」(残す)。`/SUPPRESSMSGBOXES` を付けたサイレントのアンインストールでも「いいえ」になり、消さない
+- 設定画面で登録したスタートアップは、アンインストールのときに消す (別の場所の Copipe の登録なら残す)
 - コード署名はしていないので、ダウンロードしたものを開くと SmartScreen の警告が出る
 - サイレントで入れるとき: `Copipe-Setup-<版>.exe /VERYSILENT` (アンインストールは `unins000.exe /VERYSILENT`)
 - 作り方は `tools\Build-Installer.ps1`
@@ -381,6 +382,9 @@ PhraseDialogWidth=0
 PhraseDialogHeight=0
 ```
 
+設定画面の「Windows の起動時に Copipe を起動する」(既定はオフ) だけは settings.ini ではなくレジストリに保存する
+(下記「スタートアップへの登録」)。
+
 読めない値が書かれていた場合は、既定 (CapsLock・Hold・10 件・ダブルクリック・Tab・Auto) に戻して起動する。
 前の版の小窓の中身の設定 (`PopupLayout=`) は読み飛ばす (いつも並べて出す)。
 前の版のダブルタップの設定 (`DoubleTap=`) は読み飛ばす。前の版で `Hotkey=None` (ダブルタップだけで使う) にしていた場合は、
@@ -552,6 +556,15 @@ PhraseDialogHeight=0
   `DROPFILES` の名前の並びを 1 回だけ走査して取り出している (Unicode 版・ANSI 版の両方)。
   現在の履歴はテキストだけだが、将来ファイルを扱うときのために残している
 
+### スタートアップへの登録
+
+- `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` の `Copipe` に、今動いている exe のパスを書く (管理者権限は要らない)。
+  オフにすると値を消す。書くのは、設定画面でチェックを変えて OK を押したときだけ
+- Windows の「設定 > アプリ > スタートアップ」やタスクマネージャーでオフにされていれば (`StartupApproved\Run` の印)、
+  チェックは外れて見える。チェックを入れ直すと、その印も消して有効に戻す
+- 登録されているのが別の場所の exe なら、チェックは外れて見える。チェックを入れると、今の exe に置き換わる。
+  ポータブル版の exe を動かしたときは、チェックを入れ直す。ポータブル版を消すときは、先にチェックを外す
+
 ### 設定画面の仕組み
 
 - 設定画面を出している間は、今のホットキーの登録を解除する。解除しないと、今のキーを押しても
@@ -678,6 +691,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Screen
 - 起動中の Copipe を、クリップボードを使う検証の前に終了する (小窓に WM_CLOSE を送る正常終了。
   応答しなければ強制終了)。起動したままだと、検証がクリップボードに置く文字を履歴に拾ってしまうため。
   **検証の前に起動していたなら、最後に起動し直す**
+- スタートアップへの登録を確かめるため、レジストリの Run キーに検証用の値 (`CopipeVerify`) を書いて消す
+  (利用者の登録 `Copipe` には触らない)
 - ダブルクリックでの入力を確かめるため、入力先のテキストボックスの画面を一時的に出す
 - クリップボードを開いたままにする等の細工をする補助の powershell.exe を、裏で一時的に起動する
 - E2E では**マウスカーソルを動かし、ホットキーを擬似入力し、表示中の小窓の中央を 1 回左クリックする**
@@ -723,6 +738,7 @@ src/
     ClipboardMonitor.cs          クリップボードの変化の通知 (WM_CLIPBOARDUPDATE) を受ける
     ClipboardHistory.cs          履歴 (新しい順・重複は先頭へ・設定した件数まで・JSON 保存)
     Hotkey.cs                    ホットキーを押した・離したことを Pressed / Released で知らせる
+    Startup.cs                   Windows のスタートアップへの登録 (レジストリの Run キー)
     Settings.cs                  設定ファイルの読み書き (%LOCALAPPDATA%\Copipe\settings.ini)
   ui/
     PopupForm.cs                 フォーカスを奪わない小窓 (見出しと、履歴か定型文の 1 つの階層の一覧)
@@ -745,7 +761,7 @@ src/
 ## 今後のステップ (未実装。順番はそのつど決める)
 
 - 履歴の項目をドラッグ＆ドロップで他のアプリに入力する
-- 候補: 自動起動、専用のアイコン、画像やファイルの履歴
+- 候補: 専用のアイコン、画像やファイルの履歴
 
 ## ライセンス
 
