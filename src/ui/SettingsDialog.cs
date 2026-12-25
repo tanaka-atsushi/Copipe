@@ -6,7 +6,7 @@ using Copipe.Services;
 namespace Copipe.UI
 {
     /// <summary>
-    /// 設定画面。ホットキー・小窓の出し方・モードキー・貼り付けの操作・履歴の件数・スタートアップへの登録などを変える。
+    /// 設定画面。ホットキー (出し方ごとに 1 つずつ)・モードキー・貼り付けの操作・履歴の件数・スタートアップへの登録などを変える。
     /// キーは押されたキーをその場で取り込む。表示している間、呼び出し側は今のホットキーを
     /// 解除しておくこと (解除しないと、今のキーを押してもここには届かない)。
     /// </summary>
@@ -27,23 +27,26 @@ namespace Copipe.UI
         }
         private static readonly Color ErrorColor = Color.FromArgb(0xC0, 0x30, 0x00);
 
-        private readonly Button _hotkeyBox;
+        private readonly Button _holdBox;
+        private readonly Button _toggleBox;
         private readonly Button _modeKeyBox;
         private readonly Label _note;
-        private readonly RadioButton _toggle;
         private readonly RadioButton _singleClick;
         private readonly ComboBox _language;
         private readonly NumericUpDown _historyCount;
         private readonly CheckBox _startWithWindows;
         private readonly Button _ok;
-        private Keys _selected;
+        // None は「なし」(その出し方を使わない)
+        private Keys _selectedHold;
+        private Keys _selectedToggle;
         private Keys _selectedModeKey;
         private bool _pending;
 
-        public SettingsDialog(Keys currentHotkey, HotkeyStyle currentStyle, Keys currentModeKey,
+        public SettingsDialog(Keys currentHold, Keys currentToggle, Keys currentModeKey,
                               InsertClick currentInsertClick, UiLanguage currentLanguage)
         {
-            _selected = currentHotkey;
+            _selectedHold = currentHold;
+            _selectedToggle = currentToggle;
             _selectedModeKey = currentModeKey;
 
             Text = Lang.T("設定", "Settings");
@@ -58,87 +61,51 @@ namespace Copipe.UI
             KeyPreview = true;
             Font = SystemFonts.MessageBoxFont;
             BackColor = SystemColors.Window;
-            ClientSize = new Size(Scaled(380), Scaled(534));
+            ClientSize = new Size(Scaled(380), Scaled(538));
 
-            Label hotkeyLabel = new Label();
-            hotkeyLabel.Text = Lang.T("ホットキー (小窓を出すキー)", "Hotkey (shows the popup)");
-            hotkeyLabel.AutoSize = true;
-            hotkeyLabel.Location = new Point(Scaled(16), Scaled(14));
-            Controls.Add(hotkeyLabel);
-
-            _hotkeyBox = new Button();
-            _hotkeyBox.Text = HotkeyText.Display(currentHotkey);
-            _hotkeyBox.Font = new Font(Font.FontFamily, Font.SizeInPoints * 1.5f, FontStyle.Bold);
-            _hotkeyBox.Bounds = new Rectangle(Scaled(16), Scaled(38), Scaled(348), Scaled(50));
-            _hotkeyBox.UseMnemonic = false;
-            Controls.Add(_hotkeyBox);
+            _holdBox = AddHotkeyRow(Lang.T("ホットキー: 押している間だけ小窓を出す", "Hotkey: show the popup while held"),
+                                    14, "clearHoldButton", delegate { _selectedHold = Keys.None; });
+            // 項目を使う・Esc・もう一度ホットキーを押すと消える
+            _toggleBox = AddHotkeyRow(Lang.T("ホットキー: 押したら小窓を出したままにする", "Hotkey: keep the popup open until used"),
+                                      90, "clearToggleButton", delegate { _selectedToggle = Keys.None; });
 
             Label modeKeyLabel = new Label();
             modeKeyLabel.Text = Lang.T("モードキー (小窓で履歴と定型文の側を切り替える)", "Mode key (switches between history / snippets)");
             modeKeyLabel.AutoSize = true;
-            modeKeyLabel.Location = new Point(Scaled(16), Scaled(100));
+            modeKeyLabel.Location = new Point(Scaled(16), Scaled(166));
             Controls.Add(modeKeyLabel);
 
             _modeKeyBox = new Button();
-            _modeKeyBox.Text = HotkeyText.Display(currentModeKey);
             _modeKeyBox.Font = new Font(Font.FontFamily, Font.SizeInPoints * 1.2f, FontStyle.Bold);
-            _modeKeyBox.Bounds = new Rectangle(Scaled(16), Scaled(124), Scaled(348), Scaled(40));
+            _modeKeyBox.Bounds = new Rectangle(Scaled(16), Scaled(190), Scaled(348), Scaled(40));
             _modeKeyBox.UseMnemonic = false;
             Controls.Add(_modeKeyBox);
 
             _note = new Label();
             _note.Text = GuideNote;
-            // 長い説明が右端で切れないよう、幅を決めて折り返す (4 行まで入る高さにする。CapsLock などの注意が 4 行になる)
+            // 長い説明が右端で切れないよう、幅を決めて折り返す (2 行分の高さ。説明はどれも 2 行に収める。広く取ると、ふだんの説明の下に隙間が空く)
             _note.AutoSize = false;
             _note.UseMnemonic = false;
             _note.ForeColor = SystemColors.GrayText;
-            _note.Bounds = new Rectangle(Scaled(16), Scaled(172), Scaled(348), Scaled(68));
+            _note.Bounds = new Rectangle(Scaled(16), Scaled(238), Scaled(348), Scaled(42));
             Controls.Add(_note);
-
-
-            Label styleLabel = new Label();
-            styleLabel.Text = Lang.T("小窓の出し方", "Show popup");
-            styleLabel.AutoSize = true;
-            styleLabel.Location = new Point(Scaled(16), Scaled(250));
-            Controls.Add(styleLabel);
-
-            // 同じ入れ物のラジオボタンは 1 つしか選べないので、貼り付けの操作とは別の入れ物に入れる
-            Panel stylePanel = new Panel();
-            stylePanel.Bounds = new Rectangle(Scaled(120), Scaled(246), Scaled(244), Scaled(24));
-            Controls.Add(stylePanel);
-
-            RadioButton hold = new RadioButton();
-            hold.Text = Lang.T("押している間", "While held");
-            hold.AutoSize = true;
-            hold.Location = new Point(0, Scaled(2));
-            stylePanel.Controls.Add(hold);
-
-            // 項目を使う・Esc・もう一度ホットキーを押すと消える
-            _toggle = new RadioButton();
-            _toggle.Text = Lang.T("押したら出したまま", "Until used");
-            _toggle.AutoSize = true;
-            _toggle.Location = new Point(Scaled(116), Scaled(2));
-            stylePanel.Controls.Add(_toggle);
-
-            hold.Checked = (currentStyle != HotkeyStyle.Toggle);
-            _toggle.Checked = (currentStyle == HotkeyStyle.Toggle);
 
             Label clickLabel = new Label();
             clickLabel.Text = Lang.T("貼り付けの操作", "Paste with");
             clickLabel.AutoSize = true;
-            clickLabel.Location = new Point(Scaled(16), Scaled(288));
+            clickLabel.Location = new Point(Scaled(16), Scaled(292));
             Controls.Add(clickLabel);
 
             RadioButton doubleClick = new RadioButton();
             doubleClick.Text = Lang.T("ダブルクリック", "Double-click");
             doubleClick.AutoSize = true;
-            doubleClick.Location = new Point(Scaled(120), Scaled(286));
+            doubleClick.Location = new Point(Scaled(120), Scaled(290));
             Controls.Add(doubleClick);
 
             _singleClick = new RadioButton();
             _singleClick.Text = Lang.T("シングルクリック", "Single-click");
             _singleClick.AutoSize = true;
-            _singleClick.Location = new Point(Scaled(236), Scaled(286));
+            _singleClick.Location = new Point(Scaled(236), Scaled(290));
             Controls.Add(_singleClick);
 
             doubleClick.Checked = (currentInsertClick != InsertClick.Single);
@@ -147,7 +114,7 @@ namespace Copipe.UI
             Label historyLabel = new Label();
             historyLabel.Text = Lang.T("履歴の件数", "History size");
             historyLabel.AutoSize = true;
-            historyLabel.Location = new Point(Scaled(16), Scaled(326));
+            historyLabel.Location = new Point(Scaled(16), Scaled(330));
             Controls.Add(historyLabel);
 
             // 残すクリップボード履歴の件数 (ピン止めは数えない)。値は HistoryCount で入れる・読む
@@ -156,20 +123,20 @@ namespace Copipe.UI
             _historyCount.Minimum = ClipboardHistory.MinItems;
             _historyCount.Maximum = ClipboardHistory.MaxItems;
             _historyCount.Value = ClipboardHistory.DefaultItems;
-            _historyCount.Bounds = new Rectangle(Scaled(120), Scaled(322), Scaled(80), Scaled(24));
+            _historyCount.Bounds = new Rectangle(Scaled(120), Scaled(326), Scaled(80), Scaled(24));
             Controls.Add(_historyCount);
 
             Label historyUnit = new Label();
             historyUnit.Text = Lang.T("件 (ピン止めは数えない)", "items (excl. pinned)");
             historyUnit.AutoSize = true;
-            historyUnit.Location = new Point(Scaled(206), Scaled(326));
+            historyUnit.Location = new Point(Scaled(206), Scaled(330));
             Controls.Add(historyUnit);
 
             // 欄の名前はいつも Language、言語の名前はその言語で出す (読めない言語になっても戻せるように)
             Label languageLabel = new Label();
             languageLabel.Text = "Language";
             languageLabel.AutoSize = true;
-            languageLabel.Location = new Point(Scaled(16), Scaled(364));
+            languageLabel.Location = new Point(Scaled(16), Scaled(368));
             Controls.Add(languageLabel);
 
             _language = new ComboBox();
@@ -177,7 +144,7 @@ namespace Copipe.UI
             _language.DropDownStyle = ComboBoxStyle.DropDownList;
             _language.Items.AddRange(new object[] { Lang.T("自動 (Windows に合わせる)", "Auto (follow Windows)"), "日本語", "English" });
             _language.SelectedIndex = (int)currentLanguage;
-            _language.Bounds = new Rectangle(Scaled(120), Scaled(360), Scaled(244), Scaled(24));
+            _language.Bounds = new Rectangle(Scaled(120), Scaled(364), Scaled(244), Scaled(24));
             Controls.Add(_language);
 
             // スタートアップへの登録。値は StartWithWindows で入れる・読む
@@ -185,20 +152,20 @@ namespace Copipe.UI
             _startWithWindows.Name = "startupBox";
             _startWithWindows.Text = Lang.T("Windows の起動時に Copipe を起動する", "Start Copipe when Windows starts");
             _startWithWindows.AutoSize = true;
-            _startWithWindows.Location = new Point(Scaled(18), Scaled(398));
+            _startWithWindows.Location = new Point(Scaled(18), Scaled(402));
             Controls.Add(_startWithWindows);
 
             Label phrasesLabel = new Label();
             phrasesLabel.Text = Lang.T("定型文", "Snippets");
             phrasesLabel.AutoSize = true;
-            phrasesLabel.Location = new Point(Scaled(16), Scaled(438));
+            phrasesLabel.Location = new Point(Scaled(16), Scaled(442));
             Controls.Add(phrasesLabel);
 
             // 定型文の一括登録・一括編集の画面を開く (開くのは CopipeApp。BulkEditRequested で頼む)
             Button bulk = new Button();
             bulk.Name = "bulkEditButton";
             bulk.Text = Lang.T("まとめて編集...", "Edit in bulk...");
-            bulk.Bounds = new Rectangle(Scaled(120), Scaled(432), Scaled(160), Scaled(30));
+            bulk.Bounds = new Rectangle(Scaled(120), Scaled(436), Scaled(160), Scaled(30));
             bulk.Click += delegate
             {
                 Action<IWin32Window> handler = BulkEditRequested;
@@ -213,7 +180,7 @@ namespace Copipe.UI
             Button about = new Button();
             about.Name = "aboutButton";
             about.Text = "About...";
-            about.Bounds = new Rectangle(Scaled(16), Scaled(484), Scaled(84), Scaled(30));
+            about.Bounds = new Rectangle(Scaled(16), Scaled(488), Scaled(84), Scaled(30));
             about.Click += delegate
             {
                 using (AboutDialog dialog = new AboutDialog())
@@ -226,33 +193,75 @@ namespace Copipe.UI
             _ok = new Button();
             _ok.Text = "OK";
             _ok.DialogResult = DialogResult.OK;
-            _ok.Bounds = new Rectangle(Scaled(188), Scaled(484), Scaled(84), Scaled(30));
+            _ok.Bounds = new Rectangle(Scaled(188), Scaled(488), Scaled(84), Scaled(30));
             Controls.Add(_ok);
 
             Button cancel = new Button();
             cancel.Text = Lang.T("キャンセル", "Cancel");
             cancel.DialogResult = DialogResult.Cancel;
-            cancel.Bounds = new Rectangle(Scaled(280), Scaled(484), Scaled(84), Scaled(30));
+            cancel.Bounds = new Rectangle(Scaled(280), Scaled(488), Scaled(84), Scaled(30));
             Controls.Add(cancel);
 
             AcceptButton = _ok;
             CancelButton = cancel;
+            ShowSelectedKeys();
             UpdateState();
+        }
+
+        /// <summary>ホットキー 1 つ分の説明・キーの欄・「なしにする」ボタンを top の位置に置き、キーの欄を返す。</summary>
+        private Button AddHotkeyRow(string text, int top, string clearName, Action clearKey)
+        {
+            Label label = new Label();
+            label.Text = text;
+            label.AutoSize = true;
+            label.Location = new Point(Scaled(16), Scaled(top));
+            Controls.Add(label);
+
+            Button box = new Button();
+            box.Font = new Font(Font.FontFamily, Font.SizeInPoints * 1.2f, FontStyle.Bold);
+            box.Bounds = new Rectangle(Scaled(16), Scaled(top + 24), Scaled(248), Scaled(40));
+            box.UseMnemonic = false;
+            Controls.Add(box);
+
+            Button clear = new Button();
+            clear.Name = clearName;
+            clear.Text = Lang.T("なしにする", "Clear");
+            clear.Bounds = new Rectangle(Scaled(272), Scaled(top + 24), Scaled(92), Scaled(40));
+            clear.Click += delegate
+            {
+                clearKey();
+                _pending = false;
+                ShowSelectedKeys();
+                ShowNote(GuideNote, false);
+                UpdateState();
+                // 続けてキーを押して選び直したり、Enter で確定したりできるように
+                box.Focus();
+            };
+            Controls.Add(clear);
+            return box;
+        }
+
+        /// <summary>キーの欄に、選ばれているキーを出す。</summary>
+        private void ShowSelectedKeys()
+        {
+            _holdBox.Text = HotkeyText.Display(_selectedHold);
+            _toggleBox.Text = HotkeyText.Display(_selectedToggle);
+            _modeKeyBox.Text = HotkeyText.Display(_selectedModeKey);
         }
 
         /// <summary>「まとめて編集...」が押されたとき。引数は、開く画面の持ち主 (この設定画面)。</summary>
         public event Action<IWin32Window> BulkEditRequested;
 
-        /// <summary>OK で閉じたときに選ばれたホットキー。</summary>
-        public Keys SelectedHotkey
+        /// <summary>OK で閉じたときに選ばれた、押している間だけ出すホットキー (None なら使わない)。</summary>
+        public Keys SelectedHoldHotkey
         {
-            get { return _selected; }
+            get { return _selectedHold; }
         }
 
-        /// <summary>OK で閉じたときに選ばれた小窓の出し方。</summary>
-        public HotkeyStyle SelectedHotkeyStyle
+        /// <summary>OK で閉じたときに選ばれた、押したら出したままにするホットキー (None なら使わない)。</summary>
+        public Keys SelectedToggleHotkey
         {
-            get { return _toggle.Checked ? HotkeyStyle.Toggle : HotkeyStyle.Hold; }
+            get { return _selectedToggle; }
         }
 
         /// <summary>OK で閉じたときに選ばれたモードキー。</summary>
@@ -292,7 +301,7 @@ namespace Copipe.UI
         {
             base.OnShown(e);
             // 開いた直後はキーを取り込める状態にしておく
-            _hotkeyBox.Focus();
+            (_selectedHold != Keys.None ? _holdBox : _toggleBox).Focus();
         }
 
         /// <summary>
@@ -315,7 +324,7 @@ namespace Copipe.UI
                     return true;
                 }
 
-                if (ActiveControl == _hotkeyBox || ActiveControl == _modeKeyBox)
+                if (ActiveControl == _holdBox || ActiveControl == _toggleBox || ActiveControl == _modeKeyBox)
                 {
                     // Enter は「確定」に使う。ホットキーにしてしまうと、どのアプリでも
                     // Enter が Copipe に奪われて文字入力ができなくなる
@@ -329,9 +338,13 @@ namespace Copipe.UI
                         return true;
                     }
 
-                    if (ActiveControl == _hotkeyBox)
+                    if (ActiveControl == _holdBox)
                     {
-                        CaptureHotkey(keyData);
+                        CaptureKey(keyData, _holdBox, HotkeyText.IsValid, delegate(Keys key) { _selectedHold = key; });
+                    }
+                    else if (ActiveControl == _toggleBox)
+                    {
+                        CaptureKey(keyData, _toggleBox, HotkeyText.IsValid, delegate(Keys key) { _selectedToggle = key; });
                     }
                     else
                     {
@@ -353,16 +366,10 @@ namespace Copipe.UI
             if (_pending)
             {
                 _pending = false;
-                _hotkeyBox.Text = HotkeyText.Display(_selected);
-                _modeKeyBox.Text = HotkeyText.Display(_selectedModeKey);
+                ShowSelectedKeys();
                 ShowNote(GuideNote, false);
                 UpdateState();
             }
-        }
-
-        private void CaptureHotkey(Keys keys)
-        {
-            CaptureKey(keys, _hotkeyBox, HotkeyText.IsValid, delegate(Keys code) { _selected = code; });
         }
 
         private void CaptureModeKey(Keys keys)
@@ -381,11 +388,11 @@ namespace Copipe.UI
             if (isValid(code))
             {
                 _pending = false;
-                // 先に選んだことにしてから確かめる (ホットキーとモードキーの重なりを、新しいキーで判定するため)
+                // 先に選んだことにしてから確かめる (キーどうしの重なりを、新しいキーで判定するため)
                 select(code);
                 box.Text = HotkeyText.Display(code);
                 // CapsLock をホットキーにすると、そのキー本来の働きが無くなることを知らせる
-                string hookNote = (box == _hotkeyBox) ? HotkeyText.HookKeyNote(code) : null;
+                string hookNote = (box != _modeKeyBox) ? HotkeyText.HookKeyNote(code) : null;
                 if (hookNote != null)
                 {
                     ShowNote(hookNote, true);
@@ -422,18 +429,39 @@ namespace Copipe.UI
 
         private void UpdateState()
         {
-            bool conflict = HotkeyText.ConflictsWithHotkey(_selected, _selectedModeKey);
+            string problem = KeyProblem();
             // 使えないキーを表示している間は、実際に確定されるキーと食い違うので押させない
-            _ok.Enabled = !_pending && !conflict && HotkeyText.IsValid(_selected) && HotkeyText.IsValidModeKey(_selectedModeKey);
+            _ok.Enabled = !_pending && problem == null;
             if (_pending)
             {
                 return;
             }
-            if (conflict)
+            if (problem != null)
             {
-                ShowNote(Lang.T("ホットキーとモードキーに同じキーは使えません。どちらかを別のキーにしてください。",
-                                "The hotkey and the mode key cannot be the same. Please change one of them."), true);
+                ShowNote(problem, true);
             }
+        }
+
+        /// <summary>選ばれているキーの組み合わせでは確定できない理由。確定できるなら null。</summary>
+        private string KeyProblem()
+        {
+            if (_selectedHold == Keys.None && _selectedToggle == Keys.None)
+            {
+                return Lang.T("ホットキーを両方「なし」にはできません。どちらかのキーを選んでください。",
+                              "At least one hotkey is required. Please set one of them.");
+            }
+            if (_selectedHold == _selectedToggle)
+            {
+                return Lang.T("2 つのホットキーに同じキーは使えません。どちらかを別のキーにしてください。",
+                              "The two hotkeys cannot be the same. Please change one of them.");
+            }
+            if (HotkeyText.ConflictsWithHotkey(_selectedHold, _selectedModeKey) ||
+                HotkeyText.ConflictsWithHotkey(_selectedToggle, _selectedModeKey))
+            {
+                return Lang.T("ホットキーとモードキーに同じキーは使えません。どちらかを別のキーにしてください。",
+                              "A hotkey and the mode key cannot be the same. Please change one of them.");
+            }
+            return null;
         }
 
         private int Scaled(int value)
@@ -446,13 +474,12 @@ namespace Copipe.UI
             if (disposing)
             {
                 // 自分で作った大きめのフォントを片づける
-                if (_hotkeyBox != null && _hotkeyBox.Font != null)
+                foreach (Button box in new[] { _holdBox, _toggleBox, _modeKeyBox })
                 {
-                    _hotkeyBox.Font.Dispose();
-                }
-                if (_modeKeyBox != null && _modeKeyBox.Font != null)
-                {
-                    _modeKeyBox.Font.Dispose();
+                    if (box != null && box.Font != null)
+                    {
+                        box.Font.Dispose();
+                    }
                 }
             }
             base.Dispose(disposing);

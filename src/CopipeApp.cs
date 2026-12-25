@@ -13,7 +13,7 @@ namespace Copipe
 {
     /// <summary>
     /// 常駐部分。コピーされた文字を履歴に貯め、ホットキーで小窓に一覧で出す
-    /// (押している間だけ、または押したら出したまま。設定で選ぶ)。
+    /// (押している間だけ、または押したら出したまま。それぞれに専用のホットキーがある)。
     /// 設定 (ホットキーと保持数) はトレイメニューから変更でき、設定ファイルに保存する。
     /// </summary>
     internal sealed class CopipeApp : ApplicationContext
@@ -45,7 +45,11 @@ namespace Copipe
         private readonly Settings _settings;
         private readonly ClipboardHistory _history;
         private readonly PopupForm _popup;
-        private readonly Hotkey _hotkey;
+        // 押している間だけ出すホットキーと、押したら出したままにするホットキー。片方は「なし」でもよい
+        private readonly Hotkey _holdHotkey;
+        private readonly Hotkey _toggleHotkey;
+        // 小窓を今の (最後に出したときの) どちらの出し方で出しているか。押したホットキーで決まる
+        private HotkeyStyle _popupStyle;
         private readonly ClipboardMonitor _monitor;
         private readonly TextInserter _inserter;
         private readonly PopupKeys _popupKeys;
@@ -133,9 +137,11 @@ namespace Copipe
             _popupKeys.EscapePressed += OnEscapePressed;
             _popupKeys.ArrowPressed += OnArrowPressed;
 
-            _hotkey = new Hotkey();
-            _hotkey.Pressed += OnHotkeyPressed;
-            _hotkey.Released += OnHotkeyReleased;
+            _holdHotkey = new Hotkey();
+            _holdHotkey.Pressed += delegate { OnHotkeyPressed(HotkeyStyle.Hold); };
+            _holdHotkey.Released += OnHoldHotkeyReleased;
+            _toggleHotkey = new Hotkey();
+            _toggleHotkey.Pressed += delegate { OnHotkeyPressed(HotkeyStyle.Toggle); };
 
             _monitor = new ClipboardMonitor();
             _monitor.Changed += OnClipboardChanged;
@@ -166,10 +172,24 @@ namespace Copipe
             UpdateLabels();
         }
 
-        /// <summary>設定にあるホットキーの表示名 (例: F1、Ctrl+Space、無変換)。</summary>
+        /// <summary>設定にあるホットキーの表示名 (例: F1、無変換。両方あれば F1 / F2)。</summary>
         public string HotkeyName
         {
-            get { return HotkeyText.Display(_settings.Hotkey); }
+            get { return KeyNames(_settings.HoldHotkey, _settings.ToggleHotkey); }
+        }
+
+        /// <summary>キーの表示名を並べる。「なし」は除く。</summary>
+        private static string KeyNames(params Keys[] keys)
+        {
+            List<string> names = new List<string>();
+            foreach (Keys key in keys)
+            {
+                if (key != Keys.None)
+                {
+                    names.Add(HotkeyText.Display(key));
+                }
+            }
+            return string.Join(" / ", names.ToArray());
         }
 
         /// <summary>起動方法の表示 (例: ホットキー: Pause)。</summary>
@@ -178,12 +198,27 @@ namespace Copipe
             get { return Lang.T("ホットキー: ", "Hotkey: ") + HotkeyName; }
         }
 
-        /// <summary>ホットキーを登録し、クリップボードの監視を始めて、トレイにアイコンを出す。</summary>
+        /// <summary>
+        /// ホットキーを登録し、クリップボードの監視を始めて、トレイにアイコンを出す。
+        /// 1 つも登録できなければ false。片方だけなら、知らせてから使える方で動く。
+        /// </summary>
         public bool Start()
         {
-            if (!_hotkey.TryRegister(_settings.Hotkey))
+            List<Keys> failed = RegisterHotkeys(_settings.HoldHotkey, _settings.ToggleHotkey);
+            if (failed.Count > 0)
             {
-                return false;
+                bool anyWorks = (_settings.HoldHotkey != Keys.None && !failed.Contains(_settings.HoldHotkey)) ||
+                                (_settings.ToggleHotkey != Keys.None && !failed.Contains(_settings.ToggleHotkey));
+                if (!anyWorks)
+                {
+                    return false;
+                }
+                MessageBox.Show(
+                    Lang.T("ホットキー " + KeyNames(failed.ToArray()) + " を登録できませんでした。\n\n" +
+                           "他のアプリまたは Windows が使用中です。もう一方のホットキーは使えます。",
+                           "Could not register the hotkey " + KeyNames(failed.ToArray()) + ".\n\n" +
+                           "It is in use by another app or Windows. The other hotkey still works."),
+                    "Copipe", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
             if (!_monitor.Start())
@@ -262,43 +297,69 @@ namespace Copipe
             }
         }
 
-        private void OnHotkeyPressed(object sender, EventArgs e)
+        /// <summary>
+        /// 2 つのホットキーを登録し直す (「なし」は登録しない)。登録できなかったキーを返す。
+        /// 2 つのキーを入れ替えたときにぶつからないよう、両方を解除してから登録する。
+        /// </summary>
+        private List<Keys> RegisterHotkeys(Keys hold, Keys toggle)
+        {
+            UnregisterHotkeys();
+            List<Keys> failed = new List<Keys>();
+            if (!_holdHotkey.TryRegister(hold))
+            {
+                failed.Add(hold);
+            }
+            if (!_toggleHotkey.TryRegister(toggle))
+            {
+                failed.Add(toggle);
+            }
+            return failed;
+        }
+
+        private void UnregisterHotkeys()
+        {
+            _holdHotkey.Unregister();
+            _toggleHotkey.Unregister();
+        }
+
+        private void OnHotkeyPressed(HotkeyStyle style)
         {
             if (_popupOpen)
             {
-                // 押したら出したままにする設定では、出している間にもう一度押すと消す
+                // 出したままのときは、どちらのホットキーでも消す。押している間だけのときは、離すまでそのまま (もう片方のキーは無視する)
                 if (IsToggle)
                 {
                     ClosePopup();
                 }
                 return;
             }
-            ShowPopup();
+            ShowPopup(style);
         }
 
-        private void OnHotkeyReleased(object sender, EventArgs e)
+        private void OnHoldHotkeyReleased(object sender, EventArgs e)
         {
-            // 押している間だけ出す設定で、小窓を出しているときだけ消す (ダイアログを出している間に押して離したときなどは何もしない)
+            // 押している間だけの小窓を出しているときだけ消す (ダイアログを出している間に押して離したときなどは何もしない)
             if (_popupOpen && !IsToggle)
             {
                 ClosePopup();
             }
         }
 
-        /// <summary>押したら出したままにする設定か (項目を使う・Esc・もう一度ホットキーを押すと消す)。</summary>
+        /// <summary>押したら出したままの小窓か (項目を使う・Esc・もう一度ホットキーを押すと消す)。</summary>
         private bool IsToggle
         {
-            get { return _settings.HotkeyStyle == HotkeyStyle.Toggle; }
+            get { return _popupStyle == HotkeyStyle.Toggle; }
         }
 
-        /// <summary>小窓を出す。押している間だけ出す設定では離すと、押したら出したままの設定では項目を使う・Esc・もう一度押すと消える。</summary>
-        private void ShowPopup()
+        /// <summary>小窓を出す。押している間だけのときは離すと、押したら出したままのときは項目を使う・Esc・もう一度押すと消える。</summary>
+        private void ShowPopup(HotkeyStyle style)
         {
             if (_dialogOpen)
             {
                 // 定型文のダイアログや設定画面を出している間は何もしない
                 return;
             }
+            _popupStyle = style;
             _popupOpen = true;
             _targetWindow = NativeMethods.GetForegroundWindow();
             _popupCursor = Cursor.Position;
@@ -330,24 +391,28 @@ namespace Copipe
         /// </summary>
         private void EnablePopupKeys()
         {
-            // 押している間だけ出す設定では、小窓は前面にならないので、小窓を出す前に受け取り始める
+            // 押している間だけのときは、小窓は前面にならないので、小窓を出す前に受け取り始める
             // (表示の直後に押したキーが入力中のアプリに漏れないように。E2E で見つけた)。
-            // 押したら出したままの設定では、小窓 (検索窓) が前面の間だけ受け取る (OnPopupActivated)。
+            // 押したら出したままのときは、小窓 (検索窓) が前面の間だけ受け取る (OnPopupActivated)。
             // 別のアプリをクリックしたら、そのアプリで矢印キーなどが使えるように
             if (!IsToggle || Form.ActiveForm == _popup)
             {
                 _popupKeys.Enable(PopupModeKey);
             }
 
-            // 押したら出したままの設定では、小窓の上に検索窓を出し、名前で定型文を探せるようにする。小窓を前面にして打つ。
-            // 押している間だけ出す設定では検索窓を出さない (前面にしないので打てない。入力中のアプリに貼り付けるため)
+            // 押したら出したままのときは、小窓の上に検索窓を出し、名前で定型文を探せるようにする。小窓を前面にして打つ。
+            // 押している間だけのときは検索窓を出さない (前面にしないので打てない。入力中のアプリに貼り付けるため)
             _popup.SearchEnabled = IsToggle;
         }
 
         /// <summary>モードキーとして登録するキー。ホットキーと同じキーだと押したことが区別できないので、登録しない (None)。</summary>
         private Keys PopupModeKey
         {
-            get { return HotkeyText.ConflictsWithHotkey(_settings.Hotkey, _settings.ModeKey) ? Keys.None : _settings.ModeKey; }
+            get
+            {
+                return HotkeyText.ConflictsWithHotkey(_settings.HoldHotkey, _settings.ModeKey) ||
+                       HotkeyText.ConflictsWithHotkey(_settings.ToggleHotkey, _settings.ModeKey) ? Keys.None : _settings.ModeKey;
+            }
         }
 
         /// <summary>小窓 (検索窓) が前面になったら、矢印キーなどを受け取り始める。</summary>
@@ -359,10 +424,10 @@ namespace Copipe
             }
         }
 
-        /// <summary>押したら出したままの設定で、別のアプリが前面になったら、キーをそのアプリに返す。</summary>
+        /// <summary>押したら出したままのときに、別のアプリが前面になったら、キーをそのアプリに返す。</summary>
         private void OnPopupDeactivated(object sender, EventArgs e)
         {
-            // 押している間だけ出す設定では、離すまで受け取る (右クリックのメニューを閉じたときにも届くため)
+            // 押している間だけのときは、離すまで受け取る (右クリックのメニューを閉じたときにも届くため)
             if (IsToggle)
             {
                 _popupKeys.Disable();
@@ -523,8 +588,8 @@ namespace Copipe
         }
 
         /// <summary>
-        /// 押したら出したままにする設定なら、項目を使ったので小窓を消す
-        /// (押している間だけ出す設定では、離すまで出したまま。続けて別の項目も入力できる)。
+        /// 押したら出したままの小窓なら、項目を使ったので小窓を消す
+        /// (押している間だけのときは、離すまで出したまま。続けて別の項目も入力できる)。
         /// launched (ファイル・フォルダー・URL を開いた) なら、元のアプリを前面に戻さない (開いたものが後ろに隠れないように)。
         /// </summary>
         private void CloseAfterUse(bool launched)
@@ -786,7 +851,7 @@ namespace Copipe
                 ShowPhraseLevel();
                 return;
             }
-            // 押している間だけ出す設定では、離すまで消さない
+            // 押している間だけのときは、離すまで消さない
             if (_popupOpen && IsToggle)
             {
                 ClosePopup();
@@ -1712,8 +1777,8 @@ namespace Copipe
                 return;
             }
             _dialogOpen = true;
-            // 押したら出したままの設定で小窓を出していたら、閉じた後に出し直す
-            // (押している間だけ出す設定では、ダイアログを出している間にキーを離しているので出し直さない)
+            // 押したら出したままの小窓を出していたら、閉じた後に出し直す
+            // (押している間だけのときは、ダイアログを出している間にキーを離しているので出し直さない)
             bool reopen = _popupOpen && IsToggle;
             try
             {
@@ -1853,7 +1918,7 @@ namespace Copipe
             try
             {
                 // 解除しないと、今のホットキーを押しても設定画面に取り込めない
-                _hotkey.Unregister();
+                UnregisterHotkeys();
                 _popupKeys.Disable();
                 _popupOpen = false;
                 _popup.HidePopup();
@@ -1862,8 +1927,8 @@ namespace Copipe
                 bool finished = false;
                 while (!finished)
                 {
-                    Keys chosenHotkey;
-                    HotkeyStyle chosenStyle;
+                    Keys chosenHold;
+                    Keys chosenToggle;
                     Keys chosenModeKey;
                     InsertClick chosenClick;
                     UiLanguage chosenLanguage;
@@ -1871,7 +1936,7 @@ namespace Copipe
                     bool startup = Startup.IsEnabled(Application.ExecutablePath);
                     bool chosenStartup;
                     using (SettingsDialog dialog = new SettingsDialog(
-                        _settings.Hotkey, _settings.HotkeyStyle, _settings.ModeKey, _settings.InsertClick,
+                        _settings.HoldHotkey, _settings.ToggleHotkey, _settings.ModeKey, _settings.InsertClick,
                         _settings.Language))
                     {
                         // 設定画面の「まとめて編集...」。設定画面を持ち主にして、その上に出す
@@ -1880,11 +1945,11 @@ namespace Copipe
                         dialog.StartWithWindows = startup;
                         if (dialog.ShowDialog() != DialogResult.OK)
                         {
-                            RestoreHotkey();
+                            RestoreHotkeys();
                             return;
                         }
-                        chosenHotkey = dialog.SelectedHotkey;
-                        chosenStyle = dialog.SelectedHotkeyStyle;
+                        chosenHold = dialog.SelectedHoldHotkey;
+                        chosenToggle = dialog.SelectedToggleHotkey;
                         chosenModeKey = dialog.SelectedModeKey;
                         chosenClick = dialog.SelectedInsertClick;
                         chosenLanguage = dialog.SelectedLanguage;
@@ -1892,13 +1957,19 @@ namespace Copipe
                         chosenStartup = dialog.StartWithWindows;
                     }
 
-                    if (chosenHotkey == _settings.Hotkey || _hotkey.TryRegister(chosenHotkey))
+                    List<Keys> failed = RegisterHotkeys(chosenHold, chosenToggle);
+                    // 前から使っていたキーが登録できないだけなら、知らせてほかの設定の変更は通す
+                    List<Keys> newlyFailed = failed.FindAll(delegate(Keys key)
                     {
-                        if (chosenHotkey == _settings.Hotkey)
+                        return key != _settings.HoldHotkey && key != _settings.ToggleHotkey;
+                    });
+                    if (newlyFailed.Count == 0)
+                    {
+                        if (failed.Count > 0)
                         {
-                            RestoreHotkey();
+                            WarnHotkeysFailed(failed);
                         }
-                        ApplySettings(chosenHotkey, chosenStyle, chosenModeKey, chosenClick, chosenLanguage, chosenHistoryCount);
+                        ApplySettings(chosenHold, chosenToggle, chosenModeKey, chosenClick, chosenLanguage, chosenHistoryCount);
                         // 変えたときだけ書く (別の場所の Copipe の登録を、知らないうちに消さないように)
                         if (chosenStartup != startup)
                         {
@@ -1908,10 +1979,13 @@ namespace Copipe
                     }
                     else
                     {
+                        // 設定画面に戻るので、登録できた方も解除しておく (そのキーを取り込めるように)
+                        UnregisterHotkeys();
+                        string failedNames = KeyNames(newlyFailed.ToArray());
                         MessageBox.Show(
-                            Lang.T(HotkeyText.Display(chosenHotkey) + " は、他のアプリまたは Windows が使用中のため設定できませんでした。\n\n" +
+                            Lang.T(failedNames + " は、他のアプリまたは Windows が使用中のため設定できませんでした。\n\n" +
                                    "別のキーを選んでください。",
-                                   HotkeyText.Display(chosenHotkey) + " is in use by another app or Windows and cannot be set.\n\n" +
+                                   failedNames + " is in use by another app or Windows and cannot be set.\n\n" +
                                    "Please choose another key."),
                             "Copipe", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
@@ -1923,10 +1997,10 @@ namespace Copipe
             }
         }
 
-        private void ApplySettings(Keys hotkey, HotkeyStyle style, Keys modeKey, InsertClick insertClick,
+        private void ApplySettings(Keys holdHotkey, Keys toggleHotkey, Keys modeKey, InsertClick insertClick,
                                    UiLanguage language, int historyCount)
         {
-            bool changed = (hotkey != _settings.Hotkey) || (style != _settings.HotkeyStyle) || (modeKey != _settings.ModeKey) ||
+            bool changed = (holdHotkey != _settings.HoldHotkey) || (toggleHotkey != _settings.ToggleHotkey) || (modeKey != _settings.ModeKey) ||
                            (insertClick != _settings.InsertClick) || (language != _settings.Language) ||
                            (historyCount != _settings.HistoryCount);
             if (!changed)
@@ -1934,8 +2008,8 @@ namespace Copipe
                 return;
             }
 
-            _settings.Hotkey = hotkey;
-            _settings.HotkeyStyle = style;
+            _settings.HoldHotkey = holdHotkey;
+            _settings.ToggleHotkey = toggleHotkey;
             _settings.ModeKey = modeKey;
             _settings.InsertClick = insertClick;
             _settings.Language = language;
@@ -1968,17 +2042,22 @@ namespace Copipe
         }
 
         /// <summary>設定にあるホットキーで登録し直す (設定画面のために解除していたものを戻す)。</summary>
-        private void RestoreHotkey()
+        private void RestoreHotkeys()
         {
-            if (_hotkey.TryRegister(_settings.Hotkey))
+            List<Keys> failed = RegisterHotkeys(_settings.HoldHotkey, _settings.ToggleHotkey);
+            if (failed.Count > 0)
             {
-                return;
+                WarnHotkeysFailed(failed);
             }
+        }
 
+        private static void WarnHotkeysFailed(List<Keys> failed)
+        {
+            string names = KeyNames(failed.ToArray());
             MessageBox.Show(
-                Lang.T("ホットキー " + HotkeyName + " を登録できませんでした。\n\n" +
+                Lang.T("ホットキー " + names + " を登録できませんでした。\n\n" +
                        "他のアプリまたは Windows が使用中です。Copipe をいったん終了して、もう一度お試しください。",
-                       "Could not register the hotkey " + HotkeyName + ".\n\n" +
+                       "Could not register the hotkey " + names + ".\n\n" +
                        "It is in use by another app or Windows. Please exit Copipe and try again."),
                 "Copipe", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
@@ -2162,7 +2241,8 @@ namespace Copipe
                 _monitor.Dispose();
                 _popupKeys.Dispose();
                 _inserter.Dispose();
-                _hotkey.Dispose();
+                _holdHotkey.Dispose();
+                _toggleHotkey.Dispose();
                 _trayIcon.Dispose();
                 // Dispose は終了時に 2 回呼ばれることがある。Icon は 2 回解放しても例外にならない
                 _trayImage.Dispose();

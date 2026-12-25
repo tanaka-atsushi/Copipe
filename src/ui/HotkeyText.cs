@@ -60,9 +60,9 @@ namespace Copipe.UI
             Keys code = keys & Keys.KeyCode;
             if (code == Keys.Capital)
             {
-                return Lang.T("CapsLock を押しても大文字・小文字は切り替わらなくなります (Shift などと一緒に押したときも同じです)。" +
+                return Lang.T("CapsLock を押しても大文字・小文字は切り替わらなくなります。" +
                               "よければ Enter か OK で確定します。",
-                              "CapsLock will no longer switch upper/lower case (even with Shift etc. held). " +
+                              "CapsLock will no longer switch upper/lower case. " +
                               "Press Enter or OK to confirm.");
             }
             return null;
@@ -237,6 +237,8 @@ namespace Copipe.UI
             // 日本語キーボードのキーは、キートップの刻印に合わせる
             switch (code)
             {
+                case Keys.None:
+                    return Lang.T("なし", "None");
                 case Keys.IMENonconvert:
                     return Lang.T("無変換", "Nonconvert");
                 case Keys.IMEConvert:

@@ -6,8 +6,8 @@ using Copipe.UI;
 namespace Copipe.Services
 {
     /// <summary>
-    /// 小窓を出すホットキー。押したことを RegisterHotKey の WM_HOTKEY で受け取る。
-    /// 離したことは、押されている間だけ GetAsyncKeyState を短い間隔で調べて知らせる (押している間だけ出す設定のため)。
+    /// 小窓を出すホットキー 1 つ分 (出し方ごとに 1 つずつ作る)。押したことを RegisterHotKey の WM_HOTKEY で受け取る。
+    /// 離したことは、押されている間だけ GetAsyncKeyState を短い間隔で調べて知らせる (押している間だけ出すホットキーのため)。
     /// ただし CapsLock だけは、RegisterHotKey で受け取っても CapsLock が切り替わってしまうので、
     /// そのキーだけを低レベルのキーボードフック (KeyboardHook) で受け取って握りつぶす。
     /// UI スレッドで作り、UI スレッドで使うこと (イベントも UI スレッドで発生する)。

@@ -16,10 +16,10 @@ namespace Copipe.Services
         Single
     }
 
-    /// <summary>ホットキーで小窓を出す方法。</summary>
+    /// <summary>小窓の出し方。出し方ごとに専用のホットキーがある。</summary>
     public enum HotkeyStyle
     {
-        /// <summary>押している間だけ出す (新しく使い始めたときの既定)。離すと消える。</summary>
+        /// <summary>押している間だけ出す。離すと消える。</summary>
         Hold,
         /// <summary>押したら出したままにする。項目を使う・Esc・もう一度ホットキーを押すと消える。</summary>
         Toggle
@@ -31,16 +31,17 @@ namespace Copipe.Services
     /// </summary>
     public sealed class Settings
     {
-        /// <summary>設定ファイルが無いときのホットキー (CapsLock 本来の切り替えはしなくなる)。</summary>
+        /// <summary>設定ファイルが無いときの、押している間だけ出すホットキー (CapsLock 本来の切り替えはしなくなる)。もう片方は「なし」。</summary>
         public const Keys DefaultHotkey = Keys.Capital;
 
         /// <summary>設定ファイルが無いときのモードキー (ホットキーを押したまま押して、数字キーが効く側を切り替える)。</summary>
         public const Keys DefaultModeKey = Keys.Tab;
 
-
-        private const string HotkeyName = "Hotkey";
-        private const string HotkeyStyleName = "HotkeyStyle";
-
+        private const string HoldHotkeyName = "HoldHotkey";
+        private const string ToggleHotkeyName = "ToggleHotkey";
+        // ホットキーが 1 つだった版 (1.1.22 まで) の項目。読むだけで、書かない
+        private const string OldHotkeyName = "Hotkey";
+        private const string OldHotkeyStyleName = "HotkeyStyle";
         private const string InsertClickName = "InsertClick";
         private const string ModeKeyName = "ModeKey";
         private const string LanguageName = "Language";
@@ -56,8 +57,8 @@ namespace Copipe.Services
 
         public Settings()
         {
-            Hotkey = DefaultHotkey;
-            HotkeyStyle = HotkeyStyle.Hold;
+            HoldHotkey = DefaultHotkey;
+            ToggleHotkey = Keys.None;
             InsertClick = InsertClick.Double;
             ModeKey = DefaultModeKey;
             Language = UiLanguage.Auto;
@@ -67,7 +68,11 @@ namespace Copipe.Services
         /// <summary>残すクリップボード履歴の件数 (ピン止めは数えない。ClipboardHistory.MinItems〜MaxItems)。</summary>
         public int HistoryCount { get; set; }
 
-        public Keys Hotkey { get; set; }
+        /// <summary>押している間だけ小窓を出すホットキー。None なら使わない (両方が None にはならない)。</summary>
+        public Keys HoldHotkey { get; set; }
+
+        /// <summary>押したら小窓を出したままにするホットキー。None なら使わない (両方が None にはならない)。</summary>
+        public Keys ToggleHotkey { get; set; }
 
         /// <summary>端をつかんで変えた小窓の幅・高さ (96 DPI)。0 なら行数に合わせる (変えていない)。</summary>
         public int PopupWidth { get; set; }
@@ -76,10 +81,6 @@ namespace Copipe.Services
         /// <summary>端をつかんで変えた、定型文の登録・編集の画面の幅・高さ (96 DPI)。0 なら元の大きさ (変えていない)。</summary>
         public int PhraseDialogWidth { get; set; }
         public int PhraseDialogHeight { get; set; }
-
-        /// <summary>ホットキーで小窓を出す方法 (押している間だけ / 押したら出したまま)。</summary>
-        public HotkeyStyle HotkeyStyle { get; set; }
-
 
         /// <summary>履歴の項目を貼り付ける操作 (ダブルクリック / シングルクリック)。</summary>
         public InsertClick InsertClick { get; set; }
@@ -115,7 +116,13 @@ namespace Copipe.Services
                     return settings;
                 }
 
-                bool styleFound = false;
+                bool newKeysFound = false;
+                Keys holdHotkey = Keys.None;
+                Keys toggleHotkey = Keys.None;
+                Keys oldHotkey = DefaultHotkey;
+                bool oldKeyFound = false;
+                bool oldStyleFound = false;
+                HotkeyStyle oldStyle = HotkeyStyle.Hold;
                 foreach (string line in File.ReadAllLines(path))
                 {
                     string trimmed = line.Trim();
@@ -132,28 +139,34 @@ namespace Copipe.Services
 
                     string name = trimmed.Substring(0, separator).Trim();
                     string value = trimmed.Substring(separator + 1).Trim();
-                    if (string.Equals(name, HotkeyName, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(name, HoldHotkeyName, StringComparison.OrdinalIgnoreCase))
                     {
+                        // None (使わない) も読めない値も「なし」にする。知らないキーを勝手に使い始めないように
+                        newKeysFound = true;
+                        HotkeyText.TryParse(value, out holdHotkey);
+                    }
+                    else if (string.Equals(name, ToggleHotkeyName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        newKeysFound = true;
+                        HotkeyText.TryParse(value, out toggleHotkey);
+                    }
+                    else if (string.Equals(name, OldHotkeyName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        oldKeyFound = true;
                         Keys keys;
                         // None (使わない) は読まずに既定のままにする。ホットキーが無いと小窓を出せないため
-                        // (以前の版はダブルタップだけで使えたので None を書いていた)
+                        // (もっと前の版はダブルタップだけで使えたので None を書いていた)
                         if (HotkeyText.TryParse(value, out keys))
                         {
-                            settings.Hotkey = keys;
+                            oldHotkey = keys;
                         }
                     }
-                    else if (string.Equals(name, HotkeyStyleName, StringComparison.OrdinalIgnoreCase))
+                    else if (string.Equals(name, OldHotkeyStyleName, StringComparison.OrdinalIgnoreCase))
                     {
-                        styleFound = true;
-                        // 名前だけを受け付ける (Enum.Parse だと "1" のような数字まで読めてしまう)
-                        if (string.Equals(value, "Toggle", StringComparison.OrdinalIgnoreCase))
-                        {
-                            settings.HotkeyStyle = HotkeyStyle.Toggle;
-                        }
-                        else if (string.Equals(value, "Hold", StringComparison.OrdinalIgnoreCase))
-                        {
-                            settings.HotkeyStyle = HotkeyStyle.Hold;
-                        }
+                        oldStyleFound = true;
+                        // 読めない値は、その版の既定 (Hold) にする
+                        oldStyle = string.Equals(value, "Toggle", StringComparison.OrdinalIgnoreCase)
+                            ? HotkeyStyle.Toggle : HotkeyStyle.Hold;
                     }
                     else if (string.Equals(name, ModeKeyName, StringComparison.OrdinalIgnoreCase))
                     {
@@ -212,11 +225,28 @@ namespace Copipe.Services
                         }
                     }
                 }
-                // HotkeyStyle の行が無い設定ファイルは、押したら出したままだけの版 (1.1.12) が書いたもの。今までの動きのままにする
-                if (!styleFound)
+                if (!newKeysFound)
                 {
-                    settings.HotkeyStyle = HotkeyStyle.Toggle;
+                    // Hotkey の行だけで HotkeyStyle の行が無い設定ファイルは、押したら出したままだけの版 (1.1.12) が書いたもの。今までの動きのままにする
+                    if (oldKeyFound && !oldStyleFound)
+                    {
+                        oldStyle = HotkeyStyle.Toggle;
+                    }
+                    // 前の版の設定。キーは今までの出し方の側に引き継ぎ、もう片方は「なし」にする
+                    holdHotkey = oldStyle == HotkeyStyle.Hold ? oldHotkey : Keys.None;
+                    toggleHotkey = oldStyle == HotkeyStyle.Toggle ? oldHotkey : Keys.None;
                 }
+                if (toggleHotkey == holdHotkey)
+                {
+                    // 同じキーは 2 つの出し方に使えない。両方「なし」なら、小窓を出せなくならないよう既定に戻す
+                    toggleHotkey = Keys.None;
+                    if (holdHotkey == Keys.None)
+                    {
+                        holdHotkey = DefaultHotkey;
+                    }
+                }
+                settings.HoldHotkey = holdHotkey;
+                settings.ToggleHotkey = toggleHotkey;
                 // 幅と高さは組で使う。片方だけなら変えていないことにする
                 if (settings.PopupWidth == 0 || settings.PopupHeight == 0)
                 {
@@ -255,14 +285,14 @@ namespace Copipe.Services
 
             StringBuilder sb = new StringBuilder();
             sb.AppendLine(Lang.T("# Copipe の設定 (メモ帳で編集できます)", "# Copipe settings (you can edit this file in Notepad)"));
-            sb.AppendLine(Lang.T("# Hotkey: 小窓を出すキー。修飾キー (Ctrl など) は付けられない。例: F1、Pause、IMENonconvert (無変換)",
-                                 "# Hotkey: key that shows the popup. No modifiers (Ctrl etc.). e.g. F1, Pause"));
+            sb.AppendLine(Lang.T("# HoldHotkey: 押している間だけ小窓を出すキー。修飾キー (Ctrl など) は付けられない。None なら使わない。例: F1、Pause、IMENonconvert (無変換)",
+                                 "# HoldHotkey: key that shows the popup while held. No modifiers (Ctrl etc.). None = not used. e.g. F1, Pause"));
             sb.AppendLine(string.Format(
-                CultureInfo.InvariantCulture, "{0}={1}", HotkeyName, HotkeyText.ToSetting(Hotkey)));
-            sb.AppendLine(Lang.T("# HotkeyStyle: 小窓の出し方。Hold (押している間だけ) か Toggle (押したら出したまま。項目を使う・Esc・もう一度押すと消える)",
-                                 "# HotkeyStyle: how the hotkey shows the popup. Hold (while held) or Toggle (stays open until you use an item, press Esc or press the hotkey again)"));
+                CultureInfo.InvariantCulture, "{0}={1}", HoldHotkeyName, HotkeyText.ToSetting(HoldHotkey)));
+            sb.AppendLine(Lang.T("# ToggleHotkey: 押したら小窓を出したままにするキー (項目を使う・Esc・もう一度押すと消える)。None なら使わない。両方を None にはできない",
+                                 "# ToggleHotkey: key that opens the popup until you use an item, press Esc or press the key again. None = not used. At least one of the two keys is required"));
             sb.AppendLine(string.Format(
-                CultureInfo.InvariantCulture, "{0}={1}", HotkeyStyleName, HotkeyStyle));
+                CultureInfo.InvariantCulture, "{0}={1}", ToggleHotkeyName, HotkeyText.ToSetting(ToggleHotkey)));
             sb.AppendLine(Lang.T("# InsertClick: 履歴の項目を貼り付ける操作。Double (ダブルクリック) か Single (シングルクリック)",
                                  "# InsertClick: click to paste an item. Double or Single"));
             sb.AppendLine(string.Format(

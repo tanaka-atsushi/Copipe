@@ -850,46 +850,52 @@ try {
         $path = Join-Path $settingsDir 'settings.ini'
         Check '保存先の既定は %LOCALAPPDATA%\Copipe\settings.ini' ($S::DefaultPath -ceq (Join-Path $env:LOCALAPPDATA 'Copipe\settings.ini')) "got=$($S::DefaultPath)"
 
-        $loaded = $S::Load($path)
-        Check '読み込み: ファイルが無ければ既定 (CapsLock)' ($loaded.Hotkey -eq $S::DefaultHotkey -and $S::DefaultHotkey -eq $K::Capital) "got=$($loaded.Hotkey)"
+        # 2 つのホットキーを「押している間だけ/押したら出したまま」の形で返す (None は「なし」)
+        function Get-Hotkeys($Settings) { return "$($Settings.HoldHotkey)/$($Settings.ToggleHotkey)" }
+        $defaultKeys = "$($K::Capital)/None"
 
-        $loaded.Hotkey = $K::F2
+        $loaded = $S::Load($path)
+        Check '読み込み: ファイルが無ければ既定 (押している間だけ = CapsLock、出したまま = なし)' ((Get-Hotkeys $loaded) -ceq $defaultKeys -and $S::DefaultHotkey -eq $K::Capital) "got=$(Get-Hotkeys $loaded)"
+
+        $loaded.HoldHotkey = $K::F2
+        $loaded.ToggleHotkey = $K::F3
         $loaded.Save($path)
         Check '保存: フォルダーが無ければ作る' (Test-Path -LiteralPath $path)
-        Check '保存: 内容は Hotkey=F2 の行を含む' ((Get-Content -LiteralPath $path -Raw) -match 'Hotkey\s*=\s*F2')
+        $raw = Get-Content -LiteralPath $path -Raw
+        Check '保存: 内容は HoldHotkey=F2 と ToggleHotkey=F3 の行を含み、前の版の Hotkey・HotkeyStyle の行は無い' ($raw -match '(?m)^HoldHotkey=F2' -and $raw -match '(?m)^ToggleHotkey=F3' -and $raw -notmatch '(?m)^Hotkey(Style)?=')
         Check '保存: メモ帳で開けるよう UTF-8 BOM 付き' ((([IO.File]::ReadAllBytes($path))[0..2] -join ',') -eq '239,187,191')
-        Check '読み込み: 保存した値が戻る' ($S::Load($path).Hotkey -eq $K::F2)
+        Check '読み込み: 保存した値が戻る' ((Get-Hotkeys $S::Load($path)) -ceq 'F2/F3') "got=$(Get-Hotkeys $S::Load($path))"
 
         # 前の版で保存した修飾キー付きのホットキーは、既定に戻す (修飾キーだけ外すと、そのキーが全アプリで打てなくなるため)
         foreach ($legacy in 'Ctrl+Space', 'Alt+A', 'Win+J', 'Ctrl+Shift+F13') {
-            Set-Content -LiteralPath $path -Value "Hotkey=$legacy" -Encoding UTF8
-            Check "読み込み: 修飾キー付きの $legacy が書かれていたら既定 (CapsLock) に戻す" ($S::Load($path).Hotkey -eq $S::DefaultHotkey) "got=$($S::Load($path).Hotkey)"
+            Set-Content -LiteralPath $path -Value "HoldHotkey=$legacy" -Encoding UTF8
+            Check "読み込み: 修飾キー付きの $legacy が書かれていたら既定 (CapsLock) に戻す" ($S::Load($path).HoldHotkey -eq $S::DefaultHotkey) "got=$($S::Load($path).HoldHotkey)"
         }
 
-        Set-Content -LiteralPath $path -Value "# コメント`r`n`r`n   Hotkey = 無変換ではない何か   `r`n" -Encoding UTF8
-        Check '読み込み: 読めない値なら既定に戻す' ($S::Load($path).Hotkey -eq $S::DefaultHotkey)
+        Set-Content -LiteralPath $path -Value "# コメント`r`n`r`n   HoldHotkey = 無変換ではない何か   `r`n" -Encoding UTF8
+        Check '読み込み: 読めない値なら既定に戻す' ($S::Load($path).HoldHotkey -eq $S::DefaultHotkey)
 
-        Set-Content -LiteralPath $path -Value "Hotkey=ControlKey" -Encoding UTF8
-        Check '読み込み: 修飾キー単独が書かれていたら既定に戻す' ($S::Load($path).Hotkey -eq $S::DefaultHotkey)
+        Set-Content -LiteralPath $path -Value "HoldHotkey=ControlKey" -Encoding UTF8
+        Check '読み込み: 修飾キー単独が書かれていたら既定に戻す' ($S::Load($path).HoldHotkey -eq $S::DefaultHotkey)
 
-        Set-Content -LiteralPath $path -Value "Hotkey=VK240" -Encoding UTF8
-        Check '読み込み: 手で書かれた英数 (VK240) は既定に戻す' ($S::Load($path).Hotkey -eq $S::DefaultHotkey)
-        Set-Content -LiteralPath $path -Value "Hotkey=VK243" -Encoding UTF8
-        Check '読み込み: 手で書かれた半角/全角 (VK243) は既定に戻す' ($S::Load($path).Hotkey -eq $S::DefaultHotkey) "got=$($S::Load($path).Hotkey)"
-        Set-Content -LiteralPath $path -Value "Hotkey=CapsLock" -Encoding UTF8
-        Check '読み込み: CapsLock は読める' ($S::Load($path).Hotkey -eq $K::Capital) "got=$($S::Load($path).Hotkey)"
+        Set-Content -LiteralPath $path -Value "HoldHotkey=VK240" -Encoding UTF8
+        Check '読み込み: 手で書かれた英数 (VK240) は既定に戻す' ($S::Load($path).HoldHotkey -eq $S::DefaultHotkey)
+        Set-Content -LiteralPath $path -Value "HoldHotkey=VK243" -Encoding UTF8
+        Check '読み込み: 手で書かれた半角/全角 (VK243) は既定に戻す' ($S::Load($path).HoldHotkey -eq $S::DefaultHotkey) "got=$($S::Load($path).HoldHotkey)"
+        Set-Content -LiteralPath $path -Value "HoldHotkey=CapsLock" -Encoding UTF8
+        Check '読み込み: CapsLock は読める' ($S::Load($path).HoldHotkey -eq $K::Capital) "got=$($S::Load($path).HoldHotkey)"
 
-        Set-Content -LiteralPath $path -Value "# 設定`r`n`r`n  hotkey = IMENonconvert  `r`nUnknownKey=1`r`n" -Encoding UTF8
-        Check '読み込み: コメント・空行・前後の空白・大小文字・未知の項目を無視する' ($S::Load($path).Hotkey -eq $K::IMENonconvert) "got=$($S::Load($path).Hotkey)"
+        Set-Content -LiteralPath $path -Value "# 設定`r`n`r`n  holdhotkey = IMENonconvert  `r`nUnknownKey=1`r`n" -Encoding UTF8
+        Check '読み込み: コメント・空行・前後の空白・大小文字・未知の項目を無視する' ($S::Load($path).HoldHotkey -eq $K::IMENonconvert) "got=$($S::Load($path).HoldHotkey)"
 
         [IO.File]::WriteAllBytes($path, [byte[]](0, 1, 2, 3, 255))
-        Check '読み込み: 壊れたファイルでも例外にせず既定に戻す' ($S::Load($path).Hotkey -eq $S::DefaultHotkey)
+        Check '読み込み: 壊れたファイルでも例外にせず既定に戻す' ($S::Load($path).HoldHotkey -eq $S::DefaultHotkey)
 
         # 履歴の件数 (HistoryCount) は設定で 1〜100。範囲外・読めない値は既定 (10) に戻す
         Check '保持数: ファイルが無ければ既定の 10 件' ($S::Load((Join-Path $settingsDir 'none.ini')).HistoryCount -eq 10)
-        Set-Content -LiteralPath $path -Value "Hotkey=F2`r`nHistoryCount=50" -Encoding UTF8
+        Set-Content -LiteralPath $path -Value "HoldHotkey=F2`r`nHistoryCount=50" -Encoding UTF8
         $old = $S::Load($path)
-        Check '保持数: HistoryCount の行を読める' ($old.Hotkey -eq $K::F2 -and $old.HistoryCount -eq 50) "got=$($old.HistoryCount)"
+        Check '保持数: HistoryCount の行を読める' ($old.HoldHotkey -eq $K::F2 -and $old.HistoryCount -eq 50) "got=$($old.HistoryCount)"
         $old.Save($path)
         Check '保持数: 保存し直しても HistoryCount の行が残る' ((Get-Content -LiteralPath $path -Raw) -match 'HistoryCount\s*=\s*50')
         foreach ($bad in '0', '101', 'abc') {
@@ -988,39 +994,52 @@ try {
         Check 'モードキーとホットキーの重なり: Space と Space は重なる' $HT::ConflictsWithHotkey($K::Space, $K::Space)
         Check 'モードキーとホットキーの重なり: F1 と Tab は重ならない' (-not $HT::ConflictsWithHotkey($K::F1, $K::Tab))
 
-        # 小窓の出し方 (押している間 / 押したら出したまま)
-        $HS = [Copipe.Services.HotkeyStyle]
-        $none = $S::Load((Join-Path $settingsDir 'none.ini'))
-        Check '出し方: ファイルが無ければ押している間だけ (Hold)' ($none.HotkeyStyle -eq $HS::Hold) "got=$($none.HotkeyStyle)"
-        $saved4 = New-Object Copipe.Services.Settings
-        $saved4.HotkeyStyle = $HS::Toggle
-        $saved4.Save($path)
-        $back = $S::Load($path)
-        Check '出し方: 保存して読み戻せる (Toggle)' ($back.HotkeyStyle -eq $HS::Toggle) "style=$($back.HotkeyStyle)"
-        $raw = Get-Content -LiteralPath $path -Raw
-        Check '出し方: 保存した内容に HotkeyStyle の行があり、PopupLayout (前の版の小窓の中身) の行は無い' ($raw -match 'HotkeyStyle\s*=\s*Toggle' -and $raw -notmatch 'PopupLayout')
-        Set-Content -LiteralPath $path -Value "HotkeyStyle=toggle" -Encoding UTF8
-        $back = $S::Load($path)
-        Check '出し方: 大文字小文字は区別しない' ($back.HotkeyStyle -eq $HS::Toggle)
+        # 2 つのホットキー (押している間だけ / 押したら出したまま)。片方は「なし」(None) にできる
+        foreach ($case in @(
+            @('両方', "HoldHotkey=CapsLock`r`nToggleHotkey=F2", "$($K::Capital)/F2"),
+            @('押している間だけ', "HoldHotkey=F1`r`nToggleHotkey=None", 'F1/None'),
+            @('押したら出したままだけ', "HoldHotkey=None`r`nToggleHotkey=F2", 'None/F2'),
+            @('項目名の大文字小文字は区別しない', "holdhotkey=None`r`ntogglehotkey=F2", 'None/F2'),
+            @('両方 None なら、小窓を出せなくならないよう既定に戻す', "HoldHotkey=None`r`nToggleHotkey=None", $defaultKeys),
+            @('同じキーなら、押している間だけの方を残す', "HoldHotkey=F2`r`nToggleHotkey=F2", 'F2/None'),
+            @('片方が読めない値なら「なし」にし、もう片方は使う', "HoldHotkey=???`r`nToggleHotkey=F2", 'None/F2'),
+            @('ホットキーの行が 1 つも無ければ既定', 'ModeKey=F2', $defaultKeys),
+            # 前の版 (ホットキーが 1 つと HotkeyStyle) からの引き継ぎ
+            @('前の版: Hold は押している間だけの側へ', "Hotkey=F2`r`nHotkeyStyle=Hold", 'F2/None'),
+            @('前の版: Toggle は押したら出したままの側へ (大文字小文字は区別しない)', "Hotkey=F2`r`nHotkeyStyle=toggle", 'None/F2'),
+            @('前の版: キーが既定のまま (HotkeyStyle だけ) でも引き継ぐ', 'HotkeyStyle=Toggle', "None/$($K::Capital)"),
+            @('前の版: 修飾キー付きは既定のキーにする', "Hotkey=Ctrl+Space`r`nHotkeyStyle=Hold", $defaultKeys),
+            @('前の版: 新しい行があれば、前の版の行は読まない', "Hotkey=F9`r`nHotkeyStyle=Hold`r`nHoldHotkey=None`r`nToggleHotkey=F2", 'None/F2'),
+            @('前の版: PopupLayout= の行は読み飛ばす', "PopupLayout=Switch`r`nHotkey=F2`r`nHotkeyStyle=Toggle", 'None/F2'),
+            # 押したら出したままだけの版 (1.1.12) が書いた設定ファイル (HotkeyStyle の行が無い)
+            @('1.1.12: HotkeyStyle の行が無ければ押したら出したままの側へ', "Hotkey=Pause`r`nModeKey=Tab", 'None/Pause')
+        )) {
+            Set-Content -LiteralPath $path -Value $case[1] -Encoding UTF8
+            $got = Get-Hotkeys $S::Load($path)
+            Check "2 つのホットキー: $($case[0])" ($got -ceq $case[2]) "got=$got want=$($case[2])"
+        }
         # 数字 ('1' など) を列挙値として読んでしまわないこと
         foreach ($bad in '1', '0', 'Press', '') {
-            Set-Content -LiteralPath $path -Value "HotkeyStyle=$bad" -Encoding UTF8
-            $back = $S::Load($path)
-            Check "出し方: 読めない値 '$bad' は既定 (Hold) に戻す" ($back.HotkeyStyle -eq $HS::Hold) "style=$($back.HotkeyStyle)"
+            Set-Content -LiteralPath $path -Value "Hotkey=F2`r`nHotkeyStyle=$bad" -Encoding UTF8
+            $got = Get-Hotkeys $S::Load($path)
+            Check "前の版の設定: HotkeyStyle の読めない値 '$bad' は、押している間だけ (Hold) とみなす" ($got -ceq 'F2/None') "got=$got"
         }
-        # 前の版の小窓の中身の設定 (PopupLayout=) は読み飛ばし、ほかの値は読める
-        Set-Content -LiteralPath $path -Value "PopupLayout=Switch`r`nHotkeyStyle=Toggle" -Encoding UTF8
-        Check '前の版の設定: PopupLayout= の行は読み飛ばし、ほかの値は読める' ($S::Load($path).HotkeyStyle -eq $HS::Toggle) "style=$($S::Load($path).HotkeyStyle)"
-        # 押したら出したままだけの版 (1.1.12) が書いた設定ファイル (HotkeyStyle の行が無い) は、今までどおり押したら出したまま
-        Set-Content -LiteralPath $path -Value "Hotkey=Pause`r`nModeKey=Tab" -Encoding UTF8
-        Check '1.1.12 の設定: HotkeyStyle の行が無ければ押したら出したまま (Toggle)' ($S::Load($path).HotkeyStyle -eq $HS::Toggle) "style=$($S::Load($path).HotkeyStyle)"
+        foreach ($pair in @(@($K::F1, $K::F2), @($K::None, $K::Capital), @($K::IMENonconvert, $K::None))) {
+            $saved4 = New-Object Copipe.Services.Settings
+            $saved4.HoldHotkey = $pair[0]
+            $saved4.ToggleHotkey = $pair[1]
+            $saved4.Save($path)
+            $got = Get-Hotkeys $S::Load($path)
+            Check "2 つのホットキー: 保存して読み戻せる ($($pair[0])/$($pair[1]))" ($got -ceq "$($pair[0])/$($pair[1])") "got=$got"
+        }
+        Check '保存: PopupLayout (前の版の小窓の中身) の行は書かない' ((Get-Content -LiteralPath $path -Raw) -notmatch 'PopupLayout')
 
-        # ---- 前の版の設定 (ダブルタップ・ホットキーなし) を読んでも困らない ----
+        # ---- もっと前の版の設定 (ダブルタップ・ホットキーなし) を読んでも困らない ----
         Set-Content -LiteralPath $path -Value "Hotkey=Pause`r`nDoubleTap=Ctrl`r`nModeKey=F2" -Encoding UTF8
         $old = $S::Load($path)
-        Check '前の版の設定: DoubleTap= の行は読み飛ばし、ほかの値は読める' ($old.Hotkey -eq $K::Pause -and $old.ModeKey -eq $K::F2) "hotkey=$($old.Hotkey) mode=$($old.ModeKey)"
+        Check '前の版の設定: DoubleTap= の行は読み飛ばし、ほかの値は読める' ($old.ToggleHotkey -eq $K::Pause -and $old.ModeKey -eq $K::F2) "hotkeys=$(Get-Hotkeys $old) mode=$($old.ModeKey)"
         Set-Content -LiteralPath $path -Value "Hotkey=None`r`nDoubleTap=Shift" -Encoding UTF8
-        Check '前の版の設定: Hotkey=None (ダブルタップだけで使っていた) は、開けなくならないよう既定 (CapsLock) にする' ($S::Load($path).Hotkey -eq $S::DefaultHotkey) "hotkey=$($S::Load($path).Hotkey)"
+        Check '前の版の設定: Hotkey=None (ダブルタップだけで使っていた) は、開けなくならないよう既定のキー (CapsLock) にする' ($S::Load($path).ToggleHotkey -eq $S::DefaultHotkey) "hotkeys=$(Get-Hotkeys $S::Load($path))"
         (New-Object Copipe.Services.Settings).Save($path)
         Check '保存: DoubleTap の行は書かない' (-not ((Get-Content -LiteralPath $path -Raw) -match 'DoubleTap'))
     }
@@ -1035,9 +1054,10 @@ try {
         $F = [Reflection.BindingFlags]'Public,NonPublic,Instance'
         # SettingsDialog は internal なので、型は exe から名前で取り出して作る
         $DT = [Copipe.UI.HotkeyText].Assembly.GetType('Copipe.UI.SettingsDialog', $true)
+        # $Hotkey は押している間だけの側、$Toggle は押したら出したままの側
         function New-Dialog([System.Windows.Forms.Keys]$Hotkey, [System.Windows.Forms.Keys]$Mode,
-                            [Copipe.Services.HotkeyStyle]$Style = 'Hold') {
-            $d = [Activator]::CreateInstance($DT, $F, $null, [object[]]@($Hotkey, $Style, $Mode, [Copipe.Services.InsertClick]::Double, [Copipe.UiLanguage]::Auto), $null)
+                            [System.Windows.Forms.Keys]$Toggle = 'None') {
+            $d = [Activator]::CreateInstance($DT, $F, $null, [object[]]@($Hotkey, $Toggle, $Mode, [Copipe.Services.InsertClick]::Double, [Copipe.UiLanguage]::Auto), $null)
             $d.StartPosition = 'Manual'
             $d.Location = New-Object System.Drawing.Point 200, 150
             $d.Show()
@@ -1058,9 +1078,9 @@ try {
         }
         function Get-DialogState($d) {
             $note = Get-DialogField $d '_note'
-            return @{ Box = (Get-DialogField $d '_hotkeyBox').Text; Mode = (Get-DialogField $d '_modeKeyBox').Text; Note = $note.Text
+            return @{ Box = (Get-DialogField $d '_holdBox').Text; ToggleBox = (Get-DialogField $d '_toggleBox').Text; Mode = (Get-DialogField $d '_modeKeyBox').Text; Note = $note.Text
                       Red = ($note.ForeColor.ToArgb() -ne [System.Drawing.SystemColors]::GrayText.ToArgb()); Ok = (Get-DialogField $d '_ok').Enabled
-                      Hotkey = $d.SelectedHotkey; ModeKey = $d.SelectedModeKey }
+                      Hotkey = $d.SelectedHoldHotkey; Toggle = $d.SelectedToggleHotkey; ModeKey = $d.SelectedModeKey }
         }
 
         # ホットキーの欄
@@ -1068,20 +1088,20 @@ try {
         try {
             $s = Get-DialogState $d
             Check '設定画面: 開いたときは今のホットキー (Pause) が出て、OK を押せる' ($s.Box -ceq 'Pause' -and $s.Ok) "box=$($s.Box) ok=$($s.Ok)"
-            Send-DialogKey $d '_hotkeyBox' ($K::Control -bor $K::Space); $s = Get-DialogState $d
+            Send-DialogKey $d '_holdBox' ($K::Control -bor $K::Space); $s = Get-DialogState $d
             Check '設定画面: Ctrl+Space を押すと、修飾キーを外して Space になる' ($s.Box -ceq 'Space' -and $s.Hotkey -eq $K::Space -and $s.Ok -and -not $s.Red) "box=$($s.Box) hotkey=$($s.Hotkey) note=$($s.Note)"
-            Send-DialogKey $d '_hotkeyBox' ($K::Alt -bor $K::A); $s = Get-DialogState $d
+            Send-DialogKey $d '_holdBox' ($K::Alt -bor $K::A); $s = Get-DialogState $d
             Check '設定画面: Alt+A を押すと A になる' ($s.Box -ceq 'A' -and $s.Hotkey -eq $K::A) "box=$($s.Box)"
-            Send-DialogKey $d '_hotkeyBox' ($K::Control -bor $K::Shift -bor $K::F9); $s = Get-DialogState $d
+            Send-DialogKey $d '_holdBox' ($K::Control -bor $K::Shift -bor $K::F9); $s = Get-DialogState $d
             Check '設定画面: Ctrl+Shift+F9 を押すと F9 になる' ($s.Box -ceq 'F9' -and $s.Hotkey -eq $K::F9) "box=$($s.Box)"
             foreach ($only in ($K::Control -bor $K::ControlKey), ($K::Shift -bor $K::ShiftKey), ($K::Alt -bor $K::Menu), $K::LWin) {
-                Send-DialogKey $d '_hotkeyBox' $only; $s = Get-DialogState $d
+                Send-DialogKey $d '_holdBox' $only; $s = Get-DialogState $d
                 Check "設定画面: 修飾キーだけ ($($only -band $K::KeyCode)) を押しても何も変わらない" ($s.Box -ceq 'F9' -and $s.Hotkey -eq $K::F9 -and $s.Ok -and -not $s.Red) "box=$($s.Box) ok=$($s.Ok) note=$($s.Note)"
             }
-            Send-DialogKey $d '_hotkeyBox' ($K::Control -bor $K::D1); $s = Get-DialogState $d
+            Send-DialogKey $d '_holdBox' ($K::Control -bor $K::D1); $s = Get-DialogState $d
             Check '設定画面: 数字キー (Ctrl+1) を押すと 1 になり、OK を押せる' ($s.Box -ceq '1' -and $s.Hotkey -eq $K::D1 -and $s.Ok -and -not $s.Red) "box=$($s.Box) ok=$($s.Ok) note=$($s.Note)"
             Send-DialogKeyUp $d $K::D1
-            Send-DialogKey $d '_hotkeyBox' ([System.Windows.Forms.Keys]0xF0); $s = Get-DialogState $d
+            Send-DialogKey $d '_holdBox' ([System.Windows.Forms.Keys]0xF0); $s = Get-DialogState $d
             Check '設定画面: 英数 は離したことを判定できない理由を赤字で出す' ($s.Red -and -not $s.Ok -and $s.Note -like '*離したことを判定できない*') "note=$($s.Note)"
             $note = Get-DialogField $d '_note'
             $need = [System.Windows.Forms.TextRenderer]::MeasureText($note.Text, $note.Font, (New-Object System.Drawing.Size $note.Width, 0), [System.Windows.Forms.TextFormatFlags]'WordBreak').Height
@@ -1090,19 +1110,19 @@ try {
             Check '設定画面: 使えないキーを離すと、選ばれていたキー (1) の表示に戻り、OK を押せる' ($s.Box -ceq '1' -and $s.Ok -and $s.Hotkey -eq $K::D1) "box=$($s.Box) ok=$($s.Ok)"
             Send-DialogKeyUp $d ([System.Windows.Forms.Keys]0xF0)
             # 半角/全角 も、英数と同じで離したことを判定できないので使えない
-            Send-DialogKey $d '_hotkeyBox' ([System.Windows.Forms.Keys]0xF3); $s = Get-DialogState $d
+            Send-DialogKey $d '_holdBox' ([System.Windows.Forms.Keys]0xF3); $s = Get-DialogState $d
             Check '設定画面: 半角/全角 は離したことを判定できない理由を赤字で出す' ($s.Red -and -not $s.Ok -and $s.Note -like '*離したことを判定できない*') "note=$($s.Note)"
             Send-DialogKeyUp $d ([System.Windows.Forms.Keys]0xF3)
             # CapsLock は選べる。そのキー本来の働きが無くなることを赤字で知らせる (説明は欄に収まる)
             foreach ($hookKey in $K::Capital) {
-                Send-DialogKey $d '_hotkeyBox' $hookKey; $s = Get-DialogState $d
+                Send-DialogKey $d '_holdBox' $hookKey; $s = Get-DialogState $d
                 $note = Get-DialogField $d '_note'
                 $need = [System.Windows.Forms.TextRenderer]::MeasureText($note.Text, $note.Font, (New-Object System.Drawing.Size $note.Width, 0), [System.Windows.Forms.TextFormatFlags]'WordBreak').Height
                 Check "設定画面: $($s.Box) は選べて、本来の働きが無くなることを赤字で知らせる" ($s.Hotkey -eq $hookKey -and $s.Ok -and $s.Red -and $s.Note -like '*切り替わらなくなります*' -and $need -le $note.Height) "box=$($s.Box) ok=$($s.Ok) note=$($s.Note) need=$need height=$($note.Height)"
             }
-            Send-DialogKey $d '_hotkeyBox' $K::Tab; $s = Get-DialogState $d
+            Send-DialogKey $d '_holdBox' $K::Tab; $s = Get-DialogState $d
             Check '設定画面: モードキーと同じキー (Tab) にすると、重なっている理由を出し OK を押せない' ($s.Red -and -not $s.Ok -and $s.Note -like '*同じキーは使えません*') "ok=$($s.Ok) note=$($s.Note)"
-            Send-DialogKey $d '_hotkeyBox' $K::F2; $s = Get-DialogState $d
+            Send-DialogKey $d '_holdBox' $K::F2; $s = Get-DialogState $d
             Check '設定画面: 別のキー (F2) にすると重なりが解け、OK を押せる' ($s.Box -ceq 'F2' -and $s.Ok -and -not $s.Red) "ok=$($s.Ok) note=$($s.Note)"
         } finally { $d.Close(); $d.Dispose() }
 
@@ -1161,38 +1181,62 @@ try {
             Check '設定画面: モードキーをホットキーと同じキー (Pause) にすると OK を押せない' (-not $s.Ok -and $s.Note -like '*同じキーは使えません*') "note=$($s.Note)"
         } finally { $d.Close(); $d.Dispose() }
 
-        # ホットキーを「なし」にする欄は無い (ホットキーが無いと小窓を出せない)
+        # 2 つのホットキー。片方は「なしにする」で外せる。両方「なし」・同じキーは確定できない
+        function Invoke-Clear($d, [string]$Name) {
+            $d.Controls[$Name].PerformClick()
+            [System.Windows.Forms.Application]::DoEvents()
+        }
         $d = New-Dialog $K::Pause $K::Tab
         try {
-            Check '設定画面: ホットキーの「なし」ボタンもダブルタップの欄も無い' ($null -eq $DT.GetField('_hotkeyClear', $F) -and $null -eq $DT.GetField('_doubleTapBox', $F))
+            $s = Get-DialogState $d
+            Check '設定画面: 押したら出したままの側が無ければ「なし」と出て、OK を押せる' ($s.ToggleBox -ceq 'なし' -and $s.Toggle -eq $K::None -and $s.Ok) "toggle=$($s.ToggleBox) ok=$($s.Ok)"
+            Check '設定画面: 開いた直後は、キーのある欄 (押している間だけ) にいる' ($d.ActiveControl -eq (Get-DialogField $d '_holdBox'))
+            Send-DialogKey $d '_toggleBox' $K::Pause; $s = Get-DialogState $d
+            Check '設定画面: 2 つのホットキーが同じキーだと、理由を出し OK を押せない' ($s.Red -and -not $s.Ok -and $s.Note -like '2 つのホットキーに同じキーは使えません*') "ok=$($s.Ok) note=$($s.Note)"
+            Invoke-Clear $d 'clearHoldButton'; $s = Get-DialogState $d
+            Check '設定画面: 「なしにする」で押している間だけの側を外すと、重なりが解けて OK を押せる (キーを移せる)' ($s.Box -ceq 'なし' -and $s.Hotkey -eq $K::None -and $s.Toggle -eq $K::Pause -and $s.Ok -and -not $s.Red) "box=$($s.Box) toggle=$($s.Toggle) ok=$($s.Ok)"
+            Check '設定画面: 「なしにする」の後は、その欄に戻る (続けてキーを押せる)' ($d.ActiveControl -eq (Get-DialogField $d '_holdBox'))
+            Invoke-Clear $d 'clearToggleButton'; $s = Get-DialogState $d
+            Check '設定画面: 両方「なし」にすると、理由を出し OK を押せない' ($s.Red -and -not $s.Ok -and $s.Note -like 'ホットキーを両方「なし」にはできません*') "ok=$($s.Ok) note=$($s.Note)"
+            Send-DialogKey $d '_holdBox' $K::Enter
+            Check '設定画面: 両方「なし」の間は Enter で閉じない' ($d.Visible -and $d.DialogResult -eq 'None') "result=$($d.DialogResult)"
+            Send-DialogKey $d '_holdBox' $K::F1; Send-DialogKey $d '_toggleBox' $K::Tab; $s = Get-DialogState $d
+            Check '設定画面: 押したら出したままの側も、モードキーと同じキー (Tab) にはできない' ($s.Red -and -not $s.Ok -and $s.Note -like 'ホットキーとモードキーに同じキーは使えません*') "ok=$($s.Ok) note=$($s.Note)"
+            Send-DialogKey $d '_toggleBox' $K::F2; $s = Get-DialogState $d
+            Check '設定画面: 2 つに別のキーを選べて、OK を押せる' ($s.Hotkey -eq $K::F1 -and $s.Toggle -eq $K::F2 -and $s.Ok -and -not $s.Red) "hold=$($s.Hotkey) toggle=$($s.Toggle) ok=$($s.Ok)"
+            Send-DialogKey $d '_toggleBox' ([System.Windows.Forms.Keys]0xF3)
+            Invoke-Clear $d 'clearHoldButton'; $s = Get-DialogState $d
+            Check '設定画面: 使えないキーを出している間に「なしにする」を押すと、選ばれていたキーの表示に戻る' ($s.ToggleBox -ceq 'F2' -and $s.Toggle -eq $K::F2 -and $s.Ok) "toggle=$($s.ToggleBox) ok=$($s.Ok)"
+        } finally { $d.Close(); $d.Dispose() }
+        $d = New-Dialog $K::None $K::Tab $K::Pause
+        try {
+            $s = Get-DialogState $d
+            Check '設定画面: 押したら出したままだけで開くと、その欄にキーが出て、その欄にいる' ($s.Box -ceq 'なし' -and $s.ToggleBox -ceq 'Pause' -and $s.Ok -and $d.ActiveControl -eq (Get-DialogField $d '_toggleBox')) "box=$($s.Box) toggle=$($s.ToggleBox)"
         } finally { $d.Close(); $d.Dispose() }
 
-        # 小窓の出し方は、開いたときの値を選んでおき、そのまま返す。小窓の中身 (切り替え / 並べて表示) の欄はもう無い
-        $d = New-Dialog $K::Pause $K::Tab
+        # 2 つのホットキーを登録する (キーは送らない)。Hotkey は internal なので名前で取り出す
+        $HK = [Copipe.UI.HotkeyText].Assembly.GetType('Copipe.Services.Hotkey', $true)
+        $first = [Activator]::CreateInstance($HK, $true); $second = [Activator]::CreateInstance($HK, $true); $other = [Activator]::CreateInstance($HK, $true)
         try {
-            Check '設定画面: 既定は「押している間だけ」' ($d.SelectedHotkeyStyle -eq 'Hold') "style=$($d.SelectedHotkeyStyle)"
-            Check '設定画面: 小窓の中身の欄が無い (いつも並べて表示)' ($null -eq $DT.GetField('_sideBySide', $F) -and $null -eq $DT.GetProperty('SelectedPopupLayout'))
-        } finally { $d.Close(); $d.Dispose() }
-        $d = New-Dialog $K::Pause $K::Tab 'Toggle'
-        try {
-            Check '設定画面: 「押したら出したまま」で開くと、それが選ばれている' ($d.SelectedHotkeyStyle -eq 'Toggle') "style=$($d.SelectedHotkeyStyle)"
-            (Get-DialogField $d '_toggle').Checked = $false
-            Check '設定画面: 選び直すと「押している間だけ」を返す' ($d.SelectedHotkeyStyle -eq 'Hold') "style=$($d.SelectedHotkeyStyle)"
-        } finally { $d.Close(); $d.Dispose() }
+            Check 'ホットキー: 2 つを同時に登録できる' ($first.TryRegister($K::F23) -and $second.TryRegister($K::F24))
+            Check 'ホットキー: 使われているキーは登録できず、「なし」は登録しないで成功する' (-not $other.TryRegister($K::F23) -and $other.TryRegister($K::None))
+            $first.Unregister(); $second.Unregister()
+            Check 'ホットキー: 両方を解除すれば、2 つのキーを入れ替えて登録できる' ($first.TryRegister($K::F24) -and $second.TryRegister($K::F23))
+        } finally { $first.Dispose(); $second.Dispose(); $other.Dispose() }
 
         # 確定と取り消し
         $d = New-Dialog $K::Pause $K::Tab
         try {
-            Send-DialogKey $d '_hotkeyBox' ($K::Alt -bor $K::F7)
-            Send-DialogKey $d '_hotkeyBox' $K::Enter
-            Check '設定画面: Enter で確定して閉じる (選んだのは F7)' ($d.DialogResult -eq 'OK' -and $d.SelectedHotkey -eq $K::F7) "result=$($d.DialogResult) hotkey=$($d.SelectedHotkey)"
+            Send-DialogKey $d '_holdBox' ($K::Alt -bor $K::F7)
+            Send-DialogKey $d '_holdBox' $K::Enter
+            Check '設定画面: Enter で確定して閉じる (選んだのは F7)' ($d.DialogResult -eq 'OK' -and $d.SelectedHoldHotkey -eq $K::F7) "result=$($d.DialogResult) hotkey=$($d.SelectedHoldHotkey)"
         } finally { $d.Dispose() }
         $d = New-Dialog $K::Pause $K::Tab
         try {
-            Send-DialogKey $d '_hotkeyBox' ([System.Windows.Forms.Keys]0xF0)
-            Send-DialogKey $d '_hotkeyBox' $K::Enter
+            Send-DialogKey $d '_holdBox' ([System.Windows.Forms.Keys]0xF0)
+            Send-DialogKey $d '_holdBox' $K::Enter
             Check '設定画面: 使えないキー (英数) を表示している間は Enter で閉じない' ($d.Visible -and $d.DialogResult -eq 'None') "result=$($d.DialogResult)"
-            Send-DialogKey $d '_hotkeyBox' $K::Escape
+            Send-DialogKey $d '_holdBox' $K::Escape
             Check '設定画面: Esc で取り消して閉じる' ($d.DialogResult -eq 'Cancel') "result=$($d.DialogResult)"
         } finally { $d.Dispose() }
     }
@@ -1204,7 +1248,7 @@ try {
         $F = [Reflection.BindingFlags]'Public,NonPublic,Instance'
         $asm = [Copipe.UI.HotkeyText].Assembly
         $DT = $asm.GetType('Copipe.UI.SettingsDialog', $true)
-        $d = [Activator]::CreateInstance($DT, $F, $null, [object[]]@([System.Windows.Forms.Keys]::Pause, [Copipe.Services.HotkeyStyle]::Hold,
+        $d = [Activator]::CreateInstance($DT, $F, $null, [object[]]@([System.Windows.Forms.Keys]::Pause, [System.Windows.Forms.Keys]::None,
                  [System.Windows.Forms.Keys]::Tab, [Copipe.Services.InsertClick]::Double, [Copipe.UiLanguage]::Auto), $null)
         try {
             $box = $DT.GetField('_startWithWindows', $F).GetValue($d)
@@ -1783,7 +1827,7 @@ try {
             $search = $PF.GetField('_search', $F).GetValue($p)
             $script:searchChanged = 0
             $PF.GetEvent('SearchChanged').AddEventHandler($p, [EventHandler] { $script:searchChanged++ })
-            # 押している間だけ出す設定では検索窓を出さないので、打つのはいつも検索窓そのもの
+            # 押している間だけのときは検索窓を出さないので、打つのはいつも検索窓そのもの
             $search.Text = 'he L'
             Check '検索窓: 打つと探し直す' ($script:searchChanged -ge 1) "changed=$($script:searchChanged)"
             Check '検索窓: 変換中でなければ、Enter・Esc を変換の確定・取り消しに使わない' (-not $p.FinishImeComposition($true) -and -not $p.FinishImeComposition($false))
@@ -2157,12 +2201,14 @@ try {
         $script:hotkeyDown = $false
 
         # 設定ファイルにホットキーを書き、ハーネスが擬似入力するキーもそれに合わせる
-        # 貼り付けの操作・小窓の出し方は毎回はっきり書く (利用者の設定が検証に紛れ込まないように)
-        function Use-Hotkey([System.Windows.Forms.Keys]$Keys, [string]$InsertClick = 'Double', [string]$Style = 'Hold') {
+        # 貼り付けの操作・2 つのホットキーは毎回はっきり書く (利用者の設定が検証に紛れ込まないように)
+        # $Keys は $Style (Hold = 押している間だけ / Toggle = 押したら出したまま) の側に、$Other はもう片方の側に入れる
+        function Use-Hotkey([System.Windows.Forms.Keys]$Keys, [string]$InsertClick = 'Double', [string]$Style = 'Hold',
+                            [System.Windows.Forms.Keys]$Other = 'None') {
             $settings = [Copipe.Services.Settings]::Load([Copipe.Services.Settings]::DefaultPath)
-            $settings.Hotkey = $Keys
+            $settings.HoldHotkey = $(if ($Style -eq 'Toggle') { $Other } else { $Keys })
+            $settings.ToggleHotkey = $(if ($Style -eq 'Toggle') { $Keys } else { $Other })
             $settings.InsertClick = [Copipe.Services.InsertClick]$InsertClick
-            $settings.HotkeyStyle = [Copipe.Services.HotkeyStyle]$Style
             $settings.ModeKey = [System.Windows.Forms.Keys]::Tab
             # 履歴の件数と小窓の大きさも既定に (検証は 10 件・行数に合わせた大きさを前提にしている)
             $settings.HistoryCount = [Copipe.Services.ClipboardHistory]::DefaultItems
@@ -2454,7 +2500,7 @@ try {
                     # 取り消して閉じる
                     [void]$W::PostMessage($firstDialog, 0x0010 <# WM_CLOSE #>, [IntPtr]::Zero, [IntPtr]::Zero)
                     $created = Wait-Until { [System.IO.File]::Exists($settingsPath) } 3000
-                    Check '初回起動: 設定画面を取り消しても、既定の設定で設定ファイルができる (次からは出ない)' ($created -ge 0 -and [Copipe.Services.Settings]::Load($settingsPath).Hotkey -eq [Copipe.Services.Settings]::DefaultHotkey)
+                    Check '初回起動: 設定画面を取り消しても、既定の設定で設定ファイルができる (次からは出ない)' ($created -ge 0 -and [Copipe.Services.Settings]::Load($settingsPath).HoldHotkey -eq [Copipe.Services.Settings]::DefaultHotkey)
                 }
                 $firstExit = Close-Copipe $firstRun
                 Check '初回起動: 終了すると正常に終わる (終了コード 0。エラーのダイアログを出さない)' ($firstExit -eq 0) "exit=$firstExit"
@@ -2628,6 +2674,29 @@ try {
                     }
                     Check '他のアプリが使っているキー: 終了する (終了コード 1)' ($blocked.WaitForExit(5000) -and $blocked.ExitCode -eq 1)
                     if (-not $blocked.HasExited) { $blocked.Kill() }
+
+                    # 2 つのうち片方だけ使われているときは、そのキーだけを知らせて、もう片方で動く
+                    $blockedName = $hotkeyName
+                    Use-Hotkey $mainHotkey -Other $chosen
+                    $half = Start-Process -FilePath $exe -PassThru
+                    $null = $half.Handle
+                    $dialog = [IntPtr]::Zero
+                    $deadline = (Get-Date).AddSeconds(5)
+                    while ($dialog -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline -and -not $half.HasExited) {
+                        Start-Sleep -Milliseconds 50
+                        $dialog = Find-Dialog $half.Id
+                    }
+                    $dialogText = if ($dialog -ne [IntPtr]::Zero) { (@($W::Children($dialog) | ForEach-Object { $W::GetText($_) }) -join ' ') }
+                    Check "片方だけ使われているキー: 使えないキー ($blockedName) だけを知らせる" ($dialogText -like "*$blockedName*" -and $dialogText -notlike "*$hotkeyName*") "text=[$dialogText]"
+                    if ($dialog -ne [IntPtr]::Zero) { [void]$W::PostMessage($dialog, 0x0010 <# WM_CLOSE #>, [IntPtr]::Zero, [IntPtr]::Zero) }
+                    Start-Sleep -Milliseconds 700
+                    $halfPopup = if (-not $half.HasExited) { Find-Popup $half.Id } else { [IntPtr]::Zero }
+                    Check '片方だけ使われているキー: 終了せずに動き続ける' ($halfPopup -ne [IntPtr]::Zero) "exited=$($half.HasExited)"
+                    if ($halfPopup -ne [IntPtr]::Zero) {
+                        Test-Hold $center "片方だけ使われているときの、使える方のホットキー ($hotkeyName)" $halfPopup
+                        [void]$W::PostMessage($halfPopup, 0x0010 <# WM_CLOSE #>, [IntPtr]::Zero, [IntPtr]::Zero)
+                    }
+                    if (-not $half.WaitForExit(5000)) { $half.Kill() }
                 } finally {
                     $W::ReleaseHotkey($owner)
                 }
@@ -3855,9 +3924,9 @@ try {
                             $lists = @($lists | Sort-Object { $W::GetRect($_).Left })
                             return @{ Lists = $lists; Candidates = $candidates; Search = $search }
                         }
-                        function Restart-CopipeWith([string]$Style) {
+                        function Restart-CopipeWith([string]$Style, [System.Windows.Forms.Keys]$Other = 'None') {
                             Stop-Copipe $copipe
-                            Use-Hotkey $mainHotkey -Style $Style
+                            Use-Hotkey $mainHotkey -Style $Style -Other $Other
                             $script:styleCopipe = Start-Copipe
                             [void]$W::SetCursorPos($boxRect.Left + 40, $boxRect.Top + 20)
                             $W::LeftClick()
@@ -3932,6 +4001,40 @@ try {
                         Check '押したら出したまま: もう一度ホットキーを押すと消える' ($againMs -ge 0)
                         [void](Wait-Pumping { $W::GetForegroundWindow() -eq $target.Handle } 2000)
                         Check '押したら出したまま: 消すと元のアプリが前面に戻る' ($W::GetForegroundWindow() -eq $target.Handle)
+
+                        # ---- 2 つのホットキーを両方使う: 押したキーで出し方が決まる ----
+                        $otherHotkey = Find-UsableHotkey @(@($K::F13, $K::F14, $K::F9) | Where-Object { $_ -ne $mainHotkey })
+                        Check '(準備) 2 つ目のホットキーに使えるキーが見つかる' ($null -ne $otherHotkey)
+                        if ($null -ne $otherHotkey) {
+                            $otherVk = [byte](([int]$otherHotkey) -band 0xFFFF)
+                            # $mainHotkey = 押している間だけ、$otherHotkey = 押したら出したまま
+                            Restart-CopipeWith 'Hold' $otherHotkey
+                            $copipe = $script:styleCopipe
+                            $app = $copipe.Process
+                            $popup = $copipe.Popup
+                            Reset-Target
+                            try {
+                                Invoke-HotkeyPress
+                                [void](Wait-Until { $W::IsWindowVisible($popup) } 1000)
+                                [void](Wait-Pumping { $false } 200)
+                                Check '2 つのホットキー: 押している間だけの側では検索窓を出さない' ($W::IsWindowVisible($popup) -and (Get-PopupParts).Search -eq [IntPtr]::Zero)
+                                $W::KeyDown($otherVk); [void](Wait-Pumping { $false } 100); $W::KeyUp($otherVk)
+                                [void](Wait-Pumping { $false } 200)
+                                Check '2 つのホットキー: 押している間だけの小窓は、もう片方を押しても変わらない' ($W::IsWindowVisible($popup) -and (Get-PopupParts).Search -eq [IntPtr]::Zero)
+                                Invoke-HotkeyRelease
+                                Check '2 つのホットキー: 押している間だけの側は、離すと消える' ((Wait-Pumping { -not $W::IsWindowVisible($popup) } 1000) -ge 0)
+
+                                $W::KeyDown($otherVk); [void](Wait-Pumping { $W::IsWindowVisible($popup) } 1000); $W::KeyUp($otherVk)
+                                [void](Wait-Pumping { $false } 400)
+                                Check '2 つのホットキー: 押したら出したままの側は、離しても出たままで検索窓が出る' ($W::IsWindowVisible($popup) -and (Get-PopupParts).Search -ne [IntPtr]::Zero)
+                                Invoke-HotkeyPress
+                                $closedMs = Wait-Pumping { -not $W::IsWindowVisible($popup) } 1000
+                                Invoke-HotkeyRelease
+                                [void](Wait-Pumping { $false } 200)
+                                Check '2 つのホットキー: 出したままの小窓は、押している間だけの側のキーでも消える (離しても出てこない)' ($closedMs -ge 0 -and -not $W::IsWindowVisible($popup))
+                            } finally { $W::KeyUp($otherVk) }
+                            [void](Wait-Pumping { $W::GetForegroundWindow() -eq $target.Handle } 2000)
+                        }
 
                         # ---- 押している間だけ (Hold) に戻す: 左に履歴、右に定型文。検索窓は出ない ----
                         Restart-CopipeWith 'Hold'

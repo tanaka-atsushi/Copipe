@@ -8,7 +8,7 @@
     マウス・キーボードは使わない (ユーザーに確認せずに実行してよい。CLAUDE.md)。
     撮った画像は自分の目で見て確かめること。下の自動の判定は目安で、見落としもある。
 
-    設定画面で撮る状態: 開いた直後・小窓の出し方を「押したら出したまま」にしたとき・CapsLock・半角/全角・英数 (どちらも使えないキー)・数字キー・モードキーの 半角/全角・
+    設定画面で撮る状態: 開いた直後・ホットキーが両方あるとき・押したら出したままだけのとき・両方「なし」・2 つのホットキーが同じキー・CapsLock・半角/全角・英数 (どちらも使えないキー)・数字キー・モードキーの 半角/全角・
     モードキーをホットキーと同じキーにしたとき (どれも、赤字の説明が出る状態)
     定型文・グループのダイアログは、空のときと、長めの場所・表示名・本文・パスが入っているとき
     (定型文は、本文だけ・パスだけ・両方 (赤字の説明) のときと、大きさを変えたとき)
@@ -58,7 +58,6 @@ $DT = $asm.GetType('Copipe.UI.SettingsDialog', $true)
 $LangType = $asm.GetType('Copipe.Lang', $true)
 $UL = $asm.GetType('Copipe.UiLanguage', $true)
 $IC = $asm.GetType('Copipe.Services.InsertClick', $true)
-$HS = $asm.GetType('Copipe.Services.HotkeyStyle', $true)
 $PD = $asm.GetType('Copipe.UI.PhraseDialog', $true)
 $AD = $asm.GetType('Copipe.UI.AboutDialog', $true)
 $BD = $asm.GetType('Copipe.UI.BulkPhraseDialog', $true)
@@ -127,20 +126,26 @@ function Save-Shot($d, [string]$Name, [scriptblock]$Prepare) {
 
 foreach ($langName in 'Japanese', 'English') {
     $LangType.GetMethod('Apply').Invoke($null, @([Enum]::Parse($UL, $langName)))
-    # 名前、キーを入れる欄、押すキー
+    # 名前、キーを入れる欄、押すキー。開いたときのキーは、押している間だけ = Pause、出したまま = なし ($openKeys にあるものは別)
+    $openKeys = @{ 'both' = @($K::Pause, $K::IMENonconvert); 'toggle' = @($K::None, $K::Pause); 'none' = @($K::None, $K::None) }
     $states = @(
         @('initial', $null, $null),
+        @('both', $null, $null),
         @('toggle', $null, $null),
-        @('capslock', '_hotkeyBox', $K::Capital),
-        @('zenkaku', '_hotkeyBox', [System.Windows.Forms.Keys]0xF3),
-        @('eisu', '_hotkeyBox', [System.Windows.Forms.Keys]0xF0),
-        @('digit', '_hotkeyBox', $K::D1),
+        @('none', $null, $null),
+        @('hotkeys-same', '_toggleBox', $K::Pause),
+        @('capslock', '_holdBox', $K::Capital),
+        @('zenkaku', '_holdBox', [System.Windows.Forms.Keys]0xF3),
+        @('eisu', '_holdBox', [System.Windows.Forms.Keys]0xF0),
+        @('digit', '_holdBox', $K::D1),
         @('mode-zenkaku', '_modeKeyBox', [System.Windows.Forms.Keys]0xF4),
         @('mode-same', '_modeKeyBox', $K::Pause)
     )
     foreach ($st in $states) {
+        $open = $openKeys[$st[0]]
+        if (-not $open) { $open = @($K::Pause, $K::None) }
         $d = [Activator]::CreateInstance($DT, $F, $null,
-            [object[]]@($K::Pause, [Enum]::Parse($HS, $(if ($st[0] -eq 'toggle') { 'Toggle' } else { 'Hold' })), $K::Tab,
+            [object[]]@($open[0], $open[1], $K::Tab,
                         [Enum]::Parse($IC, 'Double'), [Enum]::Parse($UL, $langName)), $null)
         $prepare = $null
         if ($st[1]) {

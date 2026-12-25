@@ -37,16 +37,17 @@ Requires Windows 10 or 11.
 
 In this mode the popup does not take the focus, so it has no search box, and Esc only goes up one snippet level.
 
-Set **Show popup** to **Until used** to keep the popup open after you release the hotkey. It then closes when you:
+To keep the popup open after you release the key, set the second hotkey, **Hotkey: keep the popup open until used**, in Settings (not set by default).
+Both hotkeys work side by side, so you choose how the popup behaves by the key you press. A popup opened this way closes when you:
 
 - use an item (type it or open it). Opening a snippet group does not close it.
 - press **Esc**. Inside a snippet group, Esc goes up one level first; at the top level it closes the popup.
-- press the hotkey again.
+- press either hotkey again.
 
 While the popup (its search box) is in front, it takes all keys. Click another app and the popup stays open,
 but your keys go to that app (arrow keys, Enter and Esc too); click the popup to type in it again.
 
-**Find snippets by name** (Until used only): the popup has a search box at the top, ready to type in when the popup opens.
+**Find snippets by name** (only when the popup is kept open): the popup has a search box at the top, ready to type in when the popup opens.
 It is an ordinary text box: type anything, Japanese (IME) included.
 The first history item is already selected, so Enter types it right away.
 Type to list the snippets and groups whose names contain what you typed, from every level (names that start with it come first). Use ↑↓ to pick one and Enter to use it
@@ -113,8 +114,8 @@ Settings opens automatically the first time you start Copipe.
 
 | Setting | |
 |---|---|
-| **Hotkey** | The key you press to show the popup. F1, Pause, CapsLock and so on. It must be a single key: Ctrl, Shift, Alt and Win combinations are not allowed. |
-| **Show popup** | While held (default): the popup shows while you hold the hotkey. Until used: it stays open until you use an item, press Esc or press the hotkey again. |
+| **Hotkey: show the popup while held** | The popup shows while you hold this key (CapsLock by default). Use F1, Pause, CapsLock and so on. It must be a single key: Ctrl, Shift, Alt and Win combinations are not allowed. |
+| **Hotkey: keep the popup open until used** | Press this key once and the popup stays open until you use an item, press Esc or press a hotkey again (not set by default). *Clear* removes a hotkey you do not need; at least one of the two is required. |
 | **Mode key** | Switches the active side (history / snippets) while the popup is open (Tab by default). |
 | **Paste with** | Double-click (default) or single-click. |
 | **Language** | Auto (follow Windows), English or Japanese. |
@@ -122,7 +123,7 @@ Settings opens automatically the first time you start Copipe.
 
 Good to know:
 
-- **While Copipe is running, other apps do not receive the hotkey.** With the default CapsLock, CapsLock no longer switches upper/lower case, even with Shift held. With F1, VS Code's F1 command palette stops working (Ctrl+Shift+P still works).
+- **While Copipe is running, other apps do not receive the hotkeys you set.** With the default CapsLock, CapsLock no longer switches upper/lower case, even with Shift held. With F1, VS Code's F1 command palette stops working (Ctrl+Shift+P still works).
 - **F12 cannot be used.** Windows reserves it for debuggers.
 - **If the popup does not appear,** another app may be grabbing the key. Choose a different key.
 - **Only one Copipe runs at a time.** Starting it again just shows "Copipe is already running." and the running one keeps working.
